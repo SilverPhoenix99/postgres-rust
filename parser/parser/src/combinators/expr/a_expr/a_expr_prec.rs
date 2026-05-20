@@ -76,10 +76,8 @@ pub(super) fn a_expr_prec(prec: u8) -> impl Fn(&mut ParserContext) -> scan::Resu
                 | a_expr multiplicative_op sub_type '(' ( SelectStmt | a_expr ) ')'
                 | a_expr misc_op sub_type '(' ( SelectStmt | a_expr ) ')'
                 | a_expr misc_op a_expr
-                | a_expr ILIKE sub_type '(' ( SelectStmt | a_expr ) ')'
-                | a_expr LIKE sub_type '(' ( SelectStmt | a_expr ) ')'
-                | a_expr NOT ILIKE sub_type '(' ( SelectStmt | a_expr ) ')'
-                | a_expr NOT LIKE sub_type '(' ( SelectStmt | a_expr ) ')'
+                | a_expr ( NOT )? ILIKE sub_type '(' ( SelectStmt | a_expr ) ')'
+                | a_expr ( NOT )? LIKE sub_type '(' ( SelectStmt | a_expr ) ')'
                 | a_expr boolean_op sub_type '(' ( SelectStmt | a_expr ) ')'
         */
         // TODO 6: a_expr_prec_6 => continue,
