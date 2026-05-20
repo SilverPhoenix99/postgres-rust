@@ -11,9 +11,11 @@ pub(super) fn a_expr_primary(ctx: &mut ParserContext) -> scan::Result<ExprNode> 
     */
 
     let Located(expr, loc) = located!(alt!(
-        seq!(additive_op, a_expr_prec(11)).map(|(op, rhs)|
-            UnaryExpr::new(op, rhs).into()
-        ),
+        seq!(additive_op, a_expr_prec(11)).map(|(op, rhs)| match (op, rhs) {
+            (Subtraction, IntegerConst(int)) => IntegerConst(-int),
+            (Subtraction, NumericConst(number)) => NumericConst(-number),
+            (op, rhs) => UnaryExpr::new(op, rhs).into()
+        }),
         seq!(qual_op, a_expr_prec(6)).map(|(op, rhs)|
             UnaryExpr::new(op, rhs).into()
         ),
@@ -92,9 +94,7 @@ mod tests {
     use super::*;
     use crate::test_parser;
     use pg_ast::ExprNode::BooleanConst;
-    use pg_ast::ExprNode::IntegerConst;
     use pg_ast::Operator::Addition;
-    use pg_ast::Operator::Subtraction;
     use pg_elog::Error::Parser;
     use pg_parser_core::scan::Error::ScanErr;
     use test_case::test_matrix;
@@ -207,7 +207,10 @@ use core::mem;
 use pg_ast::BoolExpr;
 use pg_ast::ExprNode;
 use pg_ast::ExprNode::DefaultExpr;
+use pg_ast::ExprNode::IntegerConst;
+use pg_ast::ExprNode::NumericConst;
 use pg_ast::ExprNode::Row;
+use pg_ast::Operator::Subtraction;
 use pg_ast::RowExpr;
 use pg_ast::RowOverlaps;
 use pg_ast::UnaryExpr;

@@ -135,16 +135,14 @@ fn b_expr_primary(ctx: &mut ParserContext) -> scan::Result<ExprNode> {
     */
 
     alt!(
-        seq!(Minus, b_expr_prec(7))
-            .map(|(_, rhs)| match rhs {
-                IntegerConst(int) => IntegerConst(-int),
-                NumericConst(number) => NumericConst(-number),
-                rhs => UnaryExpr::new(Subtraction, rhs).into()
-            }),
-        seq!(Plus, b_expr_prec(7))
-            .map(|(_, rhs)| UnaryExpr::new(Addition, rhs).into()),
-        seq!(qual_op, b_expr_prec(3))
-            .map(|(op, rhs)| UnaryExpr::new(op, rhs).into()),
+        seq!(additive_op, b_expr_prec(7)).map(|(op, rhs)| match (op, rhs) {
+            (Subtraction, IntegerConst(int)) => IntegerConst(-int),
+            (Subtraction, NumericConst(number)) => NumericConst(-number),
+            (op, rhs) => UnaryExpr::new(op, rhs).into()
+        }),
+        seq!(qual_op, b_expr_prec(3)).map(|(op, rhs)|
+            UnaryExpr::new(op, rhs).into()
+        ),
         expr_primary
     ).parse(ctx)
 }
@@ -154,6 +152,7 @@ mod tests {
     use super::*;
     use crate::test_parser;
     use pg_ast::ExprNode::IntegerConst as Int;
+    use pg_ast::Operator::Addition;
     use pg_ast::Operator::Equals;
     use pg_ast::Operator::Modulo;
     use pg_ast::Operator::Multiplication;
@@ -258,7 +257,6 @@ use pg_ast::ExprNode::IsDistinct;
 use pg_ast::ExprNode::IsDocument;
 use pg_ast::ExprNode::IsNotDistinct;
 use pg_ast::ExprNode::NumericConst;
-use pg_ast::Operator::Addition;
 use pg_ast::Operator::Exponentiation;
 use pg_ast::Operator::Pipe;
 use pg_ast::Operator::RightArrow;
@@ -272,8 +270,6 @@ use pg_lexer::Keyword::FromKw;
 use pg_lexer::Keyword::Is;
 use pg_lexer::OperatorKind as Op;
 use pg_lexer::OperatorKind::Circumflex;
-use pg_lexer::OperatorKind::Minus;
-use pg_lexer::OperatorKind::Plus;
 use pg_lexer::OperatorKind::Typecast;
 use pg_parser_core::scan;
 use pg_parser_core::Optional;
