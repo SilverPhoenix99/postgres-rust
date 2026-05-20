@@ -51,8 +51,7 @@ pub(super) fn a_expr_prec(prec: u8) -> impl Fn(&mut ParserContext) -> scan::Resu
         // a_expr TYPECAST Typename  -- %left(14)
         14: a_expr_prec_14 => continue,
 
-        // a_expr NOT IN '(' expr_list ')'  -- %left(13)
-        // a_expr IN '(' expr_list ')'  -- %left(13)
+        // a_expr ( NOT )? IN '(' expr_list ')'  -- %left(13)
         13: a_expr_prec_13 => continue,
 
         // a_expr AT ( LOCAL | TIME ZONE a_expr )  -- %left(12)
