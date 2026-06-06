@@ -63,29 +63,50 @@ pub enum ExprNode {
     /// `expr IN ( select_stmt )`
     InSubquery(Box<ExprNode>, SelectStmt),
 
+    /// `expr BETWEEN ( ASYMMETRIC | SYMMETRIC )? expr AND expr`
+    Between(Box<BetweenExpr>),
+
+    /// `expr NOT BETWEEN ( ASYMMETRIC | SYMMETRIC )? expr AND expr`
+    NotBetween(Box<BetweenExpr>),
+
+    /// `expr SIMILAR TO expr ( ESCAPE expr )?`
+    SimilarTo(Box<SimilarToExpr>),
+
+    /// `expr NOT SIMILAR TO expr ( ESCAPE expr )?`
+    NotSimilarTo(Box<SimilarToExpr>),
+
     /*
         Other Expressions
     */
 
     DefaultExpr,
+
     #[from(CaseExpr)]
     CaseExpr(Box<CaseExpr>),
+
     ParamRef { index: i32 },
+
     #[from]
     Row(RowExpr),
+
+    /// `row OVERLAPS row`
     #[from(RowOverlaps)]
     RowOverlaps(Box<RowOverlaps>),
+
     Array(Option<Vec<ExprNode>>),
 
     #[from(BinaryExpr)]
     BinaryExpr(Box<BinaryExpr>),
+
     #[from(UnaryExpr)]
     UnaryExpr(Box<UnaryExpr>),
+
     #[from]
     BoolExpr(BoolExpr),
 
     #[from(JsonArrayAggExpr)]
     JsonArrayAggExpr(Box<JsonArrayAggExpr>),
+
     #[from(JsonObjectAggExpr)]
     JsonObjectAggExpr(Box<JsonObjectAggExpr>),
 
@@ -152,6 +173,7 @@ impl From<TypecastExpr> for ExprNode {
     }
 }
 
+use crate::BetweenExpr;
 use crate::BinaryExpr;
 use crate::BinaryOperands;
 use crate::BoolExpr;
@@ -169,6 +191,7 @@ use crate::RowExpr;
 use crate::RowOverlaps;
 use crate::SelectStmt;
 use crate::SignedNumber;
+use crate::SimilarToExpr;
 use crate::SqlFunction;
 use crate::SqlFunction::Typecast;
 use crate::TimezoneExpr;

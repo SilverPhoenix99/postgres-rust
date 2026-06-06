@@ -8,6 +8,7 @@ pg_basics::reexport! {
     a_expr_prec_14,
     a_expr_prec_3,
     a_expr_prec_4,
+    a_expr_prec_5,
     a_expr_prec_7,
     a_expr_prec_8,
     a_expr_prec_9,
@@ -43,6 +44,7 @@ use prec_wrap;
 mod tests {
     use super::*;
     use crate::test_parser;
+    use pg_ast::BetweenExpr;
     use pg_ast::BinaryExpr;
     use pg_ast::BoolExpr;
     use pg_ast::BoolExpr::Not;
@@ -68,6 +70,7 @@ mod tests {
     use pg_ast::Operator::Exponentiation;
     use pg_ast::Operator::LessEquals;
     use pg_ast::Operator::Subtraction;
+    use pg_ast::SimilarToExpr;
     use pg_ast::TimezoneExpr;
     use pg_ast::TypeName::Varchar;
     use pg_ast::TypecastExpr;
@@ -176,6 +179,81 @@ mod tests {
             .with_kind(JsonValueKind::Object)
             .with_unique_keys(false)
             .into()
+    ))]
+    #[test_matrix("1 between 1 and 2" => Ok(
+        ExprNode::Between(
+            BetweenExpr::new(Int(1), Int(1), Int(2)).into()
+        )
+    ))]
+    #[test_matrix("2 between asymmetric 2 and 3" => Ok(
+        ExprNode::Between(
+            BetweenExpr::new(Int(2), Int(2), Int(3))
+                .with_symmetric(false)
+                .into()
+        )
+    ))]
+    #[test_matrix("3 between symmetric 3 and 4" => Ok(
+        ExprNode::Between(
+            BetweenExpr::new(Int(3), Int(3), Int(4))
+                .with_symmetric(true)
+                .into()
+        )
+    ))]
+    #[test_matrix("1 not between 2 and 3" => Ok(
+        ExprNode::NotBetween(
+            BetweenExpr::new(Int(1), Int(2), Int(3)).into()
+        )
+    ))]
+    #[test_matrix("2 not between asymmetric 3 and 4" => Ok(
+        ExprNode::NotBetween(
+            BetweenExpr::new(Int(2), Int(3), Int(4))
+                .with_symmetric(false)
+                .into()
+        )
+    ))]
+    #[test_matrix("3 not between symmetric 4 and 5" => Ok(
+        ExprNode::NotBetween(
+            BetweenExpr::new(Int(3), Int(4), Int(5))
+                .with_symmetric(true)
+                .into()
+        )
+    ))]
+
+    #[test_matrix("'foo1' similar to 'foo'" => Ok(
+        ExprNode::SimilarTo(
+            SimilarToExpr::new(
+                StringConst("foo1".into()),
+                StringConst("foo".into())
+            ).into()
+        )
+    ))]
+    #[test_matrix("'bar' similar to '#bar' escape '#'" => Ok(
+        ExprNode::SimilarTo(
+            SimilarToExpr::new(
+                StringConst("bar".into()),
+                StringConst("#bar".into())
+            )
+            .with_escape(StringConst("#".into()))
+            .into()
+        )
+    ))]
+    #[test_matrix("'baz2' not similar to 'baz'" => Ok(
+        ExprNode::NotSimilarTo(
+            SimilarToExpr::new(
+                StringConst("baz2".into()),
+                StringConst("baz".into())
+            ).into()
+        )
+    ))]
+    #[test_matrix("'qux' not similar to '&qux' escape '&'" => Ok(
+        ExprNode::NotSimilarTo(
+            SimilarToExpr::new(
+                StringConst("qux".into()),
+                StringConst("&qux".into())
+            )
+            .with_escape(StringConst("&".into()))
+            .into()
+        )
     ))]
     #[test_matrix("1 <= 2" => Ok(
         BinaryExpr::new(LessEquals, Int(1), Int(2)).into()

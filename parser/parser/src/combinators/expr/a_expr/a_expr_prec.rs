@@ -90,7 +90,7 @@ pub(super) fn a_expr_prec(prec: u8) -> impl Fn(&mut ParserContext) -> scan::Resu
                 | a_expr ( NOT )? BETWEEN ( ASYMMETRIC | SYMMETRIC )? b_expr AND a_expr
                 | a_expr ( NOT )? SIMILAR TO a_expr ( ESCAPE a_expr )?
         */
-        // TODO 5: a_expr_prec_5 => return,
+        5: a_expr_prec_5 => return,
 
         // a_expr boolean_op a_expr  -- %nonassoc(4)
         4: a_expr_prec_4 => return,
@@ -126,6 +126,7 @@ use super::a_expr_prec_13;
 use super::a_expr_prec_14;
 use super::a_expr_prec_3;
 use super::a_expr_prec_4;
+use super::a_expr_prec_5;
 use super::a_expr_prec_7;
 use super::a_expr_prec_8;
 use super::a_expr_prec_9;
