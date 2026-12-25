@@ -1,6 +1,4 @@
 
-const MAX_BYTES_PER_CHUNK: usize = 32 * MemoryChunk::SLICE_BYTES;
-
 #[derive(Default)]
 pub(crate) struct MemoryChunkPool {
     used_chunks: Option<MemoryChunk>,
@@ -15,9 +13,9 @@ impl MemoryChunkPool {
 
     pub fn allocate(&mut self, num_bytes: usize) -> Result<NonNull<u8>, AllocError> {
 
-        debug_assert!(num_bytes <= MAX_BYTES_PER_CHUNK);
+        debug_assert!(num_bytes <= MemoryChunk::MAX_BYTES);
 
-        let slices = num_bytes / MemoryChunk::SLICE_BYTES;
+        let slices = num_bytes.div_ceil(MemoryChunk::SLICE_BYTES);
 
         let mut chunk = self.find_chunk(slices)?;
 

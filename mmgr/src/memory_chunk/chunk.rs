@@ -7,6 +7,7 @@ impl MemoryChunk {
 
     pub(crate) const SLICE_BYTES: usize = KiB;
     pub(crate) const SLICES_PER_CHUNK: usize = 63;
+    pub(crate) const MAX_BYTES: usize = (Self::SLICES_PER_CHUNK - 1) * Self::SLICE_BYTES;
 
     pub fn new() -> Result<MemoryChunk, AllocError> {
         let chunk = MemoryChunkNative::new()?;
