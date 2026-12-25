@@ -5,6 +5,7 @@ members = [
     "basics",
     "elog",
     "guc",
+    "mmgr",
     "parser/ast",
     "parser/core",
     "parser/lexer",
@@ -38,6 +39,7 @@ pg-ast = { path = "parser/ast" }
 pg-basics = { path = "basics" }
 pg-elog = { path = "elog" }
 pg-guc = { path = "guc" }
+pg-mmgr = { path = "mmgr" }
 pg-lexer = { path = "parser/lexer" }
 pg-parser = { path = "parser/parser" }
 pg-parser-core = { path = "parser/core" }
