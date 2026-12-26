@@ -14,6 +14,10 @@ impl MemoryChunk {
         Ok(MemoryChunk(chunk))
     }
 
+    pub fn reset(&mut self) {
+        self.chunk_mut().header.reset()
+    }
+
     pub fn num_free(&self) -> usize {
         self.chunk().header.num_free()
     }

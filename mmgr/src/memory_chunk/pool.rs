@@ -65,7 +65,7 @@ impl MemoryChunkPool {
             head_chunk.set_previous(None);
         }
 
-        free_chunk.set_next(None);
+        free_chunk.reset();
 
         Some(free_chunk)
     }

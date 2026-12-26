@@ -22,6 +22,12 @@ impl Default for MemoryChunkHeader {
 
 impl MemoryChunkHeader {
 
+    pub fn reset(&mut self) {
+        self.previous = Default::default();
+        self.next = Default::default();
+        self.slice_heads = [Default::default(); MemoryChunk::SLICES_PER_CHUNK];
+    }
+
     pub fn num_free(&self) -> usize {
         self.slice_heads
             .iter()
