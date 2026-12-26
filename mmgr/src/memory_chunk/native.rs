@@ -20,26 +20,20 @@ impl Default for MemoryChunkNative {
 
 impl MemoryChunkNative {
     pub fn new() -> Result<NonNull<MemoryChunkNative>, AllocError> {
-        unsafe {
 
-            let chunk =  alloc(CHUNK_LAYOUT) as *mut MemoryChunkNative;
-            if chunk.is_null() {
-                return Err(AllocError)
-            }
+        let chunk = Global.allocate(CHUNK_LAYOUT)?.cast::<MemoryChunkNative>();
 
-            // SAFETY: Passed null check.
-            chunk.write(Default::default());
+        // SAFETY: Passed null check.
+        unsafe { chunk.write(Default::default()); }
 
-            // SAFETY: Passed null check.
-            let chunk = NonNull::new_unchecked(chunk);
-            Ok(chunk)
-        }
+        Ok(chunk)
     }
 }
 
 use crate::memory_chunk::MemoryChunk;
 use crate::memory_chunk::MemoryChunkHeader;
-use alloc::alloc::alloc;
+use alloc::alloc::Global;
 use core::alloc::AllocError;
+use core::alloc::Allocator;
 use core::alloc::Layout;
 use core::ptr::NonNull;
