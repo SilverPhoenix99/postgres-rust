@@ -59,11 +59,9 @@ impl MemoryChunkHeader {
     fn find_free_contiguous_slices(&self, slices: usize) -> Option<RangeInclusive<usize>> {
 
         let mut n = 0;
-        let range = 0..=(MemoryChunk::SLICES_PER_CHUNK - slices);
 
-        for slice_end in range {
+        for (slice_end, slice) in self.slice_heads.iter().enumerate() {
 
-            let slice = self.slice_heads[slice_end];
             if slice.is_allocated() {
                 n = 0;
                 continue;
