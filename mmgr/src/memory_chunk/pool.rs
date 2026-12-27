@@ -14,15 +14,16 @@ impl MemoryChunkPool {
 
     pub fn allocate(&mut self, num_bytes: usize) -> Result<NonNull<u8>, AllocError> {
 
-        debug_assert!(num_bytes <= MemoryChunk::MAX_BYTES);
+        debug_assert!((1..=MemoryChunk::MAX_BYTES).contains(&num_bytes));
 
         let slices = num_bytes.div_ceil(MemoryChunk::SLICE_BYTES);
 
+        debug_assert!((1..=MemoryChunk::SLICES_PER_CHUNK).contains(&slices));
+
         let mut chunk = self.find_chunk(slices)?;
 
-        let Some(block) = (unsafe { chunk.allocate(slices as u8) }) else {
-            unreachable!("chunk has enough space to allocate")
-        };
+        let block = unsafe { chunk.allocate(slices as u8) };
+        let block = block.expect("chunk has enough space to allocate");
 
         Ok(block)
     }
