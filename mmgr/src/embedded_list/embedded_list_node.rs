@@ -35,7 +35,7 @@ where
     }
 
     pub fn set_next(&mut self, value: Option<Wrapper>) -> &mut Self {
-        self.previous = value.map(Into::into);
+        self.next = value.map(Into::into);
         self
     }
 }
