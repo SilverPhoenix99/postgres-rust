@@ -18,8 +18,12 @@ impl MemoryChunk {
         self.header_mut().reset()
     }
 
-    pub fn num_free(&self) -> usize {
-        self.header().num_free()
+    pub fn num_free_slices(&self) -> usize {
+        self.header().num_free_slices()
+    }
+
+    pub fn find_free_contiguous_slices(&self, num_slices: u8) -> Option<RangeInclusive<u8>> {
+        self.header().find_free_contiguous_slices(num_slices)
     }
 
     /// # Safety
@@ -32,13 +36,13 @@ impl MemoryChunk {
 
         let header = self.header_mut();
 
-        let slice_range = header.allocate(slices as usize)?;
+        let slice_range = header.allocate(slices)?;
 
         // SAFETY: The pointer is from inside the MemoryChunk.
         let start_ptr = unsafe {
             addr_of_mut!((*self.0.as_ptr()).slices)
                 .cast::<MaybeUninit<u8>>()
-                .add(slice_range.start() * Self::SLICE_BYTES)
+                .add(*slice_range.start() as usize * Self::SLICE_BYTES)
         };
 
         let len = slice_range.count() * Self::SLICE_BYTES;
@@ -90,7 +94,8 @@ use crate::memory_chunk::MemoryChunkHeader;
 use crate::memory_chunk::MemoryChunkNative;
 use core::alloc::AllocError;
 use core::mem::MaybeUninit;
+use core::ops::RangeInclusive;
 use core::ptr::NonNull;
+use core::ptr::addr_of;
+use core::ptr::addr_of_mut;
 use core::slice::from_raw_parts_mut;
-use std::ptr::addr_of;
-use std::ptr::addr_of_mut;

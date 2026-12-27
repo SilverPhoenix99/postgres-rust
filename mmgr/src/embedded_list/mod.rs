@@ -9,6 +9,9 @@ pub(crate) struct EmbeddedList<Wrapper, Native>
 where
     Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
 {
+    /// The `tail` is tracked via `head.previous`, to not waste struct size with an extra redundant pointer.
+    ///
+    /// In a single element list, `tail` will be `head`, to keep the invariant.
     head: Option<NonNull<Native>>,
     _boo: PhantomData<Wrapper>
 }
@@ -33,8 +36,9 @@ where
 {
     /// # Safety
     ///
-    /// The list must not change during the iterator's lifetime.
-    pub unsafe fn iter(&self) -> Iter<Wrapper, Native> {
+    /// The list must not change (e.g.: `push`/`pop`/`remove`) during the iterator's lifetime.
+    /// The iterator reads `next` pointers, so changing the list can cause the iterator to yield stale data.
+    pub fn iter(&self) -> Iter<Wrapper, Native> {
         Iter::new(self.head)
     }
 
@@ -47,7 +51,7 @@ where
     }
 
     pub fn last(&self) -> Option<Wrapper> {
-        Wrapper::from(self.head?).list_node().previous()
+        self.first()?.list_node().previous()
     }
 
     pub fn push_first<T>(&mut self, value: T)
@@ -63,28 +67,18 @@ where
             "node already linked"
         );
 
-        match self.first() {
+        let Some(mut old_head) = self.first() else {
+            self.push_empty(new_head);
+            return
+        };
 
-            None => {
+        let tail = self.last();
 
-                // Set tail
-                let tail = Some(new_head);
-                new_head.list_node_mut()
-                    .set_previous(tail)
-                    .set_next(None);
-            }
+        new_head.list_node_mut()
+            .set_previous(tail)
+            .set_next(Some(old_head));
 
-            Some(mut old_head) => {
-
-                let tail = self.last();
-
-                new_head.list_node_mut()
-                    .set_previous(tail)
-                    .set_next(Some(old_head));
-
-                old_head.list_node_mut().set_previous(Some(new_head));
-            }
-        }
+        old_head.list_node_mut().set_previous(Some(new_head));
 
         self.head = Some(new_head.into());
     }
@@ -113,9 +107,7 @@ where
         );
 
         let Some(mut old_tail) = self.last() else {
-
-            // Empty list, so it's the same as pushing as the 1st.
-            self.push_first(new_tail);
+            self.push_empty(new_tail);
             return
         };
 
@@ -141,6 +133,19 @@ where
         Some(last)
     }
 
+    /// Called when the list is empty, and adding a new element
+    fn push_empty(&mut self, mut new_node: Wrapper) {
+
+        debug_assert!(self.is_empty());
+
+        let tail = Some(new_node);
+        new_node.list_node_mut()
+            .set_previous(tail)
+            .set_next(None);
+
+        self.head = Some(new_node.into());
+    }
+
     /// # Safety
     ///
     /// The method doesn't verify if this list owns `value`.
@@ -155,7 +160,7 @@ where
     where
         T: Into<Wrapper>
     {
-        let Some(head) = self.first() else {
+        let Some(mut head) = self.first() else {
             return
         };
 
@@ -183,7 +188,10 @@ where
             prev.list_node_mut().set_next(next);
         }
 
+        // If `next` is None, then `node` was the tail, and `head.previous` needs to be updated,
+        // otherwise, it's a simple relink of `next.prev = prev`.
         let mut next = next.unwrap_or(head);
+
         next.list_node_mut().set_previous(prev);
     }
 }

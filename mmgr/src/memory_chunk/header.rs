@@ -36,7 +36,7 @@ impl MemoryChunkHeader {
         self.slice_heads = [Default::default(); MemoryChunk::SLICES_PER_CHUNK];
     }
 
-    pub fn num_free(&self) -> usize {
+    pub fn num_free_slices(&self) -> usize {
         self.slice_heads
             .iter()
             .copied()
@@ -44,19 +44,19 @@ impl MemoryChunkHeader {
             .count()
     }
 
-    pub fn allocate(&mut self, slices: usize) -> Option<RangeInclusive<usize>> {
+    pub fn allocate(&mut self, slices: u8) -> Option<RangeInclusive<u8>> {
 
         let range = self.find_free_contiguous_slices(slices)?;
         let slice_head = *range.start();
 
         for i in range.clone() {
-            self.slice_heads[i].set(slice_head as u8);
+            self.slice_heads[i as usize].set(slice_head);
         }
 
         Some(range)
     }
 
-    fn find_free_contiguous_slices(&self, slices: usize) -> Option<RangeInclusive<usize>> {
+    pub fn find_free_contiguous_slices(&self, slices: u8) -> Option<RangeInclusive<u8>> {
 
         let mut n = 0;
 
@@ -69,6 +69,7 @@ impl MemoryChunkHeader {
 
             n += 1;
             if n == slices {
+                let slice_end = slice_end as u8;
                 let slice_start = slice_end + 1 - slices;
                 return Some(slice_start..=slice_end);
             }
