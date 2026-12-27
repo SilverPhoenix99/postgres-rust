@@ -1,6 +1,6 @@
 
 #[repr(transparent)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq)]
 pub(crate) struct MemoryChunk(NonNull<MemoryChunkNative>);
 
 impl MemoryChunk {
@@ -22,11 +22,11 @@ impl MemoryChunk {
         self.chunk().header.num_free()
     }
 
-    pub fn iter(&self) -> Iter {
-        Iter::new(*self)
-    }
-
-    pub fn allocate(&mut self, slices: u8) -> Option<NonNull<u8>> {
+    /// # Safety
+    ///
+    /// This function does not return the size limit.
+    /// The caller is responsible for not going past the end of the memory block.
+    pub unsafe fn allocate(&mut self, slices: u8) -> Option<NonNull<u8>> {
 
         debug_assert!((1..=MemoryChunk::SLICES_PER_CHUNK as u8).contains(&slices));
 
@@ -44,24 +44,6 @@ impl MemoryChunk {
         Some(block)
     }
 
-    fn previous(&self) -> Option<MemoryChunk> {
-        self.chunk().header.previous
-    }
-
-    pub fn set_previous(&mut self, value: Option<MemoryChunk>) -> &mut Self {
-        self.chunk_mut().header.previous = value;
-        self
-    }
-
-    pub fn next(&self) -> Option<MemoryChunk> {
-        self.chunk().header.next
-    }
-
-    pub fn set_next(&mut self, value: Option<MemoryChunk>) -> &mut Self {
-        self.chunk_mut().header.next = value;
-        self
-    }
-
     fn chunk(&self) -> &MemoryChunkNative {
         unsafe { self.0.as_ref() }
     }
@@ -71,37 +53,32 @@ impl MemoryChunk {
     }
 }
 
-pub(in crate::memory_chunk) struct Iter {
-    next: Option<MemoryChunk>
-}
+impl HasEmbeddedListNode<MemoryChunk, MemoryChunkNative> for MemoryChunk {
 
-impl Iter {
-    fn new(next: MemoryChunk) -> Self {
-        Iter {
-            next: Some(next)
-        }
+    fn list_node(&self) -> &EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
+        self.chunk().header.list_node()
+    }
+
+    fn list_node_mut(&mut self) -> &mut EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
+        self.chunk_mut().header.list_node_mut()
     }
 }
 
-impl Iterator for Iter {
-    type Item = MemoryChunk;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let chunk = self.next.take()?;
-        self.next = chunk.next();
-        Some(chunk)
+impl From<NonNull<MemoryChunkNative>> for MemoryChunk {
+    fn from(value: NonNull<MemoryChunkNative>) -> Self {
+        Self(value)
     }
 }
 
-impl DoubleEndedIterator for Iter {
-    fn next_back(&mut self) -> Option<Self::Item> {
-        let chunk = self.next.take()?;
-        self.next = chunk.previous();
-        Some(chunk)
+impl From<MemoryChunk> for NonNull<MemoryChunkNative> {
+    fn from(value: MemoryChunk) -> Self {
+        value.0
     }
 }
 
 use crate::KiB;
+use crate::embedded_list::EmbeddedListNode;
+use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::MemoryChunkNative;
 use core::alloc::AllocError;
 use core::ptr::NonNull;

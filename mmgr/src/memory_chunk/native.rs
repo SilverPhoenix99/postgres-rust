@@ -11,7 +11,7 @@ pub(in crate::memory_chunk) struct MemoryChunkNative {
 
 impl Default for MemoryChunkNative {
     fn default() -> Self {
-        MemoryChunkNative {
+        Self {
             header: Default::default(),
             slices: [[Default::default(); MemoryChunk::SLICE_BYTES]; MemoryChunk::SLICES_PER_CHUNK],
         }
@@ -19,6 +19,10 @@ impl Default for MemoryChunkNative {
 }
 
 impl MemoryChunkNative {
+
+    /// # Safety
+    ///
+    /// The returned pointer is strongly typed, allocated, and initialized.
     pub fn new() -> Result<NonNull<MemoryChunkNative>, AllocError> {
 
         let chunk = Global.allocate(CHUNK_LAYOUT)?.cast::<MemoryChunkNative>();

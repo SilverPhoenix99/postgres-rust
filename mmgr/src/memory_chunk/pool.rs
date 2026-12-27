@@ -1,8 +1,9 @@
 
 #[derive(Default)]
 pub(crate) struct MemoryChunkPool {
-    used_chunks: Option<MemoryChunk>,
-    free_chunks: Option<MemoryChunk>,
+    used: EmbeddedList<MemoryChunk, MemoryChunkNative>,
+    free_count: usize,
+    free: EmbeddedList<MemoryChunk, MemoryChunkNative>,
 }
 
 impl MemoryChunkPool {
@@ -19,7 +20,7 @@ impl MemoryChunkPool {
 
         let mut chunk = self.find_chunk(slices)?;
 
-        let Some(block) = chunk.allocate(slices as u8) else {
+        let Some(block) = (unsafe { chunk.allocate(slices as u8) }) else {
             unreachable!("chunk has enough space to allocate")
         };
 
@@ -35,15 +36,14 @@ impl MemoryChunkPool {
 
         let chunk = self.take_free_chunk().map_or_else(MemoryChunk::new, Ok)?;
 
-        self.prepend_used_chunk(chunk);
+        self.used.push_first(chunk);
 
         Ok(chunk)
     }
 
     fn find_available_used_chunk(&mut self, slices: usize) -> Option<MemoryChunk> {
 
-        self.used_chunks.iter()
-            .flat_map(MemoryChunk::iter)
+        self.used.iter()
             .filter(|chunk|
                 // Must be a chunk with enough space
                 chunk.num_free() >= slices
@@ -56,33 +56,18 @@ impl MemoryChunkPool {
 
     fn take_free_chunk(&mut self) -> Option<MemoryChunk> {
 
-        let mut free_chunk = self.free_chunks.take()?;
+        let mut free_chunk = self.free.pop_first()?;
+        self.free_count -= 1;
 
-        // A free chunk is available, so it needs to be removed from free_chunks.
-
-        self.free_chunks = free_chunk.next();
-        if let Some(mut head_chunk) = self.free_chunks {
-            head_chunk.set_previous(None);
-        }
-
+        // Ensure it's reset properly
         free_chunk.reset();
 
         Some(free_chunk)
     }
-
-    fn prepend_used_chunk(&mut self, mut new_chunk: MemoryChunk) {
-
-        if let Some(mut head_chunk) = self.used_chunks {
-            head_chunk.set_previous(Some(new_chunk));
-        }
-
-        new_chunk.set_previous(None);
-        new_chunk.set_next(self.used_chunks);
-
-        self.used_chunks = Some(new_chunk);
-    }
 }
 
+use crate::embedded_list::EmbeddedList;
 use crate::memory_chunk::MemoryChunk;
+use crate::memory_chunk::native::MemoryChunkNative;
 use core::alloc::AllocError;
 use core::ptr::NonNull;

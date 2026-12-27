@@ -1,8 +1,7 @@
 
 #[repr(C)]
 pub(in crate::memory_chunk) struct MemoryChunkHeader {
-    pub previous: Option<MemoryChunk>,
-    pub next: Option<MemoryChunk>,
+    pub list_node: EmbeddedListNode<MemoryChunk, MemoryChunkNative>,
     pub slice_heads: [SliceHead; MemoryChunk::SLICES_PER_CHUNK],
     _padding: [u8; 945] // Force 1kb
 }
@@ -11,20 +10,29 @@ const _: () = assert!(size_of::<MemoryChunkHeader>() == MemoryChunk::SLICE_BYTES
 
 impl Default for MemoryChunkHeader {
     fn default() -> Self {
-        MemoryChunkHeader {
-            previous: Default::default(),
-            next: Default::default(),
+        Self {
+            list_node: Default::default(),
             slice_heads: [Default::default(); MemoryChunk::SLICES_PER_CHUNK],
             _padding: [Default::default(); 945],
         }
     }
 }
 
+impl HasEmbeddedListNode<MemoryChunk, MemoryChunkNative> for MemoryChunkHeader {
+
+    fn list_node(&self) -> &EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
+        &self.list_node
+    }
+
+    fn list_node_mut(&mut self) -> &mut EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
+        &mut self.list_node
+    }
+}
+
 impl MemoryChunkHeader {
 
     pub fn reset(&mut self) {
-        self.previous = Default::default();
-        self.next = Default::default();
+        self.list_node = Default::default();
         self.slice_heads = [Default::default(); MemoryChunk::SLICES_PER_CHUNK];
     }
 
@@ -72,6 +80,9 @@ impl MemoryChunkHeader {
     }
 }
 
+use crate::embedded_list::EmbeddedListNode;
+use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::MemoryChunk;
+use crate::memory_chunk::MemoryChunkNative;
 use crate::memory_chunk::SliceHead;
 use core::ops::RangeInclusive;
