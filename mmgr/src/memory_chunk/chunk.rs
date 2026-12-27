@@ -33,13 +33,20 @@ impl MemoryChunk {
         let chunk = self.chunk_mut();
 
         let slice_range = chunk.header.allocate(slices as usize)?;
-        let slice_start = *slice_range.start();
 
         // SAFETY: The pointer is from inside the MemoryChunk.
-        let slice = &mut chunk.slices[slice_start];
+        let start_ptr = unsafe {
+            ptr::addr_of_mut!((*self.0.as_ptr()).slices)
+                .cast::<MaybeUninit<u8>>()
+                .add(slice_range.start() * Self::SLICE_BYTES)
+        };
 
-        // SAFETY: The pointer was fetched directly from inside the MemoryChunk.
-        let block = unsafe { NonNull::new_unchecked(slice as *mut u8) };
+        let len = slice_range.count() * Self::SLICE_BYTES;
+
+        // SAFETY: The length won't get past MemoryChunk's memory.
+        let subslice: &mut [MaybeUninit<u8>] = unsafe { from_raw_parts_mut(start_ptr, len) };
+
+        let block: NonNull<u8> = NonNull::from(subslice).cast::<u8>();
 
         Some(block)
     }
@@ -81,4 +88,7 @@ use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::MemoryChunkNative;
 use core::alloc::AllocError;
+use core::mem::MaybeUninit;
+use core::ptr;
 use core::ptr::NonNull;
+use core::slice::from_raw_parts_mut;
