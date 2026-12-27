@@ -43,7 +43,7 @@ impl MemoryChunkPool {
 
     fn find_available_used_chunk(&mut self, slices: usize) -> Option<MemoryChunk> {
 
-        self.used.iter()
+        unsafe { self.used.iter() }
             .filter(|chunk|
                 // Must be a chunk with enough space
                 chunk.num_free() >= slices

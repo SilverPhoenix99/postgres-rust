@@ -31,7 +31,10 @@ impl<Wrapper, Native> EmbeddedList<Wrapper, Native>
 where
     Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
 {
-    pub fn iter(&self) -> Iter<Wrapper, Native> {
+    /// # Safety
+    ///
+    /// The list must not change during the iterator's lifetime.
+    pub unsafe fn iter(&self) -> Iter<Wrapper, Native> {
         Iter::new(self.head)
     }
 
