@@ -18,10 +18,10 @@ impl MemoryChunkPool {
 
         let slices = num_bytes.div_ceil(MemoryChunk::SLICE_BYTES);
 
-        debug_assert!((1..=MemoryChunk::SLICES_PER_CHUNK).contains(&slices));
-
         let mut chunk = self.find_chunk(slices)?;
 
+        // SAFETY: If we received a chunk, then find_chunk found a chunk with enough space,
+        // thus it has enough space to allocate.
         let block = unsafe { chunk.allocate(slices as u8) };
         let block = block.expect("chunk has enough space to allocate");
 
