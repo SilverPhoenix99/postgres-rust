@@ -15,11 +15,11 @@ impl MemoryChunk {
     }
 
     pub fn reset(&mut self) {
-        self.chunk_mut().header.reset()
+        self.header_mut().reset()
     }
 
     pub fn num_free(&self) -> usize {
-        self.chunk().header.num_free()
+        self.header().num_free()
     }
 
     /// # Safety
@@ -30,13 +30,13 @@ impl MemoryChunk {
 
         debug_assert!((1..=MemoryChunk::SLICES_PER_CHUNK as u8).contains(&slices));
 
-        let chunk = self.chunk_mut();
+        let header = self.header_mut();
 
-        let slice_range = chunk.header.allocate(slices as usize)?;
+        let slice_range = header.allocate(slices as usize)?;
 
         // SAFETY: The pointer is from inside the MemoryChunk.
         let start_ptr = unsafe {
-            ptr::addr_of_mut!((*self.0.as_ptr()).slices)
+            addr_of_mut!((*self.0.as_ptr()).slices)
                 .cast::<MaybeUninit<u8>>()
                 .add(slice_range.start() * Self::SLICE_BYTES)
         };
@@ -51,23 +51,23 @@ impl MemoryChunk {
         Some(block)
     }
 
-    fn chunk(&self) -> &MemoryChunkNative {
-        unsafe { self.0.as_ref() }
+    fn header(&self) -> &MemoryChunkHeader {
+        unsafe { &*addr_of!((*self.0.as_ptr()).header) }
     }
 
-    fn chunk_mut(&mut self) -> &mut MemoryChunkNative {
-        unsafe { self.0.as_mut() }
+    fn header_mut(&mut self) -> &mut MemoryChunkHeader {
+        unsafe { &mut *addr_of_mut!((*self.0.as_ptr()).header) }
     }
 }
 
 impl HasEmbeddedListNode<MemoryChunk, MemoryChunkNative> for MemoryChunk {
 
     fn list_node(&self) -> &EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
-        self.chunk().header.list_node()
+        self.header().list_node()
     }
 
     fn list_node_mut(&mut self) -> &mut EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
-        self.chunk_mut().header.list_node_mut()
+        self.header_mut().list_node_mut()
     }
 }
 
@@ -86,9 +86,11 @@ impl From<MemoryChunk> for NonNull<MemoryChunkNative> {
 use crate::KiB;
 use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
+use crate::memory_chunk::MemoryChunkHeader;
 use crate::memory_chunk::MemoryChunkNative;
 use core::alloc::AllocError;
 use core::mem::MaybeUninit;
-use core::ptr;
 use core::ptr::NonNull;
 use core::slice::from_raw_parts_mut;
+use std::ptr::addr_of;
+use std::ptr::addr_of_mut;
