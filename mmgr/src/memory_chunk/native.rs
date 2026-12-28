@@ -21,7 +21,7 @@ impl MemoryChunkNative {
         // SAFETY: Passed null check.
         unsafe {
             let header = addr_of_mut!((*chunk.as_ptr()).header);
-            header.write(Default::default());
+            MemoryChunkHeader::init_ptr(header);
             Ok(chunk)
         }
     }
