@@ -33,7 +33,7 @@ impl MemoryChunkPool {
 
     fn find_chunk(&mut self, num_slices: u8) -> Result<MemoryChunk, AllocError> {
 
-        let chunk = self.used.find_best_fit(num_slices);
+        let chunk = self.used.find_most_empty(num_slices);
         if let Some(chunk) = chunk {
             return Ok(chunk)
         }
@@ -59,7 +59,7 @@ impl MemoryChunkPool {
 
 impl EmbeddedList<MemoryChunk, MemoryChunkNative> {
 
-    fn find_best_fit(&self, num_slices: u8) -> Option<MemoryChunk> {
+    fn find_most_empty(&self, num_slices: u8) -> Option<MemoryChunk> {
 
         self.iter()
             .filter(|chunk|
