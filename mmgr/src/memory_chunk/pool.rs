@@ -17,7 +17,7 @@ impl MemoryChunkPool {
     /// `num_bytes` must be between `1..=MemoryChunk::MAX_BYTES`.
     pub unsafe fn allocate(&mut self, num_bytes: usize) -> Result<NonNull<u8>, AllocError> {
 
-        debug_assert!((1..=MemoryChunk::MAX_BYTES).contains(&num_bytes));
+        debug_assert!((1..=MemoryChunk::MAX_BYTES_PER_CHUNK).contains(&num_bytes));
 
         let num_slices = num_bytes.div_ceil(MemoryChunk::SLICE_BYTES) as u8;
 

@@ -2,7 +2,7 @@
 #[repr(C)]
 pub(in crate::memory_chunk) struct MemoryChunkHeader {
     pub list_node: EmbeddedListNode<MemoryChunk, MemoryChunkNative>,
-    pub slice_heads: [SliceHead; MemoryChunk::SLICES_PER_CHUNK],
+    pub slice_heads: [SliceHead; MemoryChunk::MAX_SLICES_PER_CHUNK],
     _padding: [u8; 945] // Force 1kb
 }
 
@@ -12,7 +12,7 @@ impl Default for MemoryChunkHeader {
     fn default() -> Self {
         Self {
             list_node: Default::default(),
-            slice_heads: [Default::default(); MemoryChunk::SLICES_PER_CHUNK],
+            slice_heads: [Default::default(); MemoryChunk::MAX_SLICES_PER_CHUNK],
             _padding: [Default::default(); 945],
         }
     }
@@ -33,7 +33,7 @@ impl MemoryChunkHeader {
 
     pub fn reset(&mut self) {
         self.list_node = Default::default();
-        self.slice_heads = [Default::default(); MemoryChunk::SLICES_PER_CHUNK];
+        self.slice_heads = [Default::default(); MemoryChunk::MAX_SLICES_PER_CHUNK];
     }
 
     pub fn num_free_slices(&self) -> usize {
@@ -47,9 +47,9 @@ impl MemoryChunkHeader {
     pub fn allocate(&mut self, slices: u8) -> Option<RangeInclusive<u8>> {
 
         let range = self.find_free_contiguous_slices(slices)?;
-        let slice_head = *range.start();
+        let slice_head = range.start;
 
-        for i in range.clone() {
+        for i in range {
             self.slice_heads[i as usize].set(slice_head);
         }
 
@@ -58,20 +58,25 @@ impl MemoryChunkHeader {
 
     pub fn find_free_contiguous_slices(&self, slices: u8) -> Option<RangeInclusive<u8>> {
 
-        let mut n = 0;
+        let slices = slices as usize;
+        let mut n: usize = 0;
 
         for (slice_end, slice) in self.slice_heads.iter().enumerate() {
 
             if slice.is_allocated() {
                 n = 0;
-                continue;
+                continue
+            }
+
+            if n + MemoryChunk::MAX_SLICES_PER_CHUNK - slice_end < slices {
+                break
             }
 
             n += 1;
             if n == slices {
                 let slice_end = slice_end as u8;
-                let slice_start = slice_end + 1 - slices;
-                return Some(slice_start..=slice_end);
+                let slice_start = slice_end + 1 - slices as u8;
+                return Some((slice_start..=slice_end).into())
             }
         }
 
@@ -84,4 +89,4 @@ use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::MemoryChunk;
 use crate::memory_chunk::MemoryChunkNative;
 use crate::memory_chunk::SliceHead;
-use core::ops::RangeInclusive;
+use core::range::RangeInclusive;

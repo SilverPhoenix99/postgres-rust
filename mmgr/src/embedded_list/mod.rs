@@ -84,12 +84,8 @@ where
     }
 
     pub fn pop_first(&mut self) -> Option<Wrapper> {
-
         let head = self.first()?;
-
-        // SAFETY: The list owns `head`
-        unsafe { self.remove(head); }
-
+        self.remove(head);
         Some(head)
     }
 
@@ -124,13 +120,9 @@ where
     }
 
     pub fn pop_last(&mut self) -> Option<Wrapper> {
-
-        let last = self.last()?;
-
-        // SAFETY: The list owns `tail`
-        unsafe { self.remove(last); }
-
-        Some(last)
+        let tail = self.last()?;
+        self.remove(tail);
+        Some(tail)
     }
 
     /// Called when the list is empty, and adding a new element
@@ -156,7 +148,7 @@ where
     /// If this list doesn't contain `value`,
     /// it will still be removed from that list `value` belongs to,
     /// but [`#first()`](Self::first()) will be outdated on that list.
-    pub unsafe fn remove<T>(&mut self, value: T)
+    pub fn remove<T>(&mut self, value: T)
     where
         T: Into<Wrapper>
     {
@@ -165,8 +157,16 @@ where
         };
 
         let mut node = value.into();
-        let prev = node.list_node().previous();
-        let next = node.list_node().next();
+
+        debug_assert!(
+            self.iter()
+                .find(|c| c.eq(&node))
+                .is_some()
+        );
+
+
+        let orig_prev = node.list_node().previous();
+        let orig_next = node.list_node().next();
 
         node.list_node_mut()
             .set_previous(None)
@@ -174,25 +174,25 @@ where
 
         if head == node {
 
-            self.head = next.map(Wrapper::into);
+            self.head = orig_next.map(Wrapper::into);
 
             // Update tail
-            if let Some(mut new_head) = next {
-                new_head.list_node_mut().set_previous(prev);
+            if let Some(mut new_head) = orig_next {
+                new_head.list_node_mut().set_previous(orig_prev);
             }
 
             return
         }
 
-        if let Some(mut prev) = prev {
-            prev.list_node_mut().set_next(next);
+        if let Some(mut prev) = orig_prev {
+            prev.list_node_mut().set_next(orig_next);
         }
 
         // If `next` is None, then `node` was the tail, and `head.previous` needs to be updated,
         // otherwise, it's a simple relink of `next.prev = prev`.
-        let mut next = next.unwrap_or(head);
+        let mut next = orig_next.unwrap_or(head);
 
-        next.list_node_mut().set_previous(prev);
+        next.list_node_mut().set_previous(orig_prev);
     }
 }
 

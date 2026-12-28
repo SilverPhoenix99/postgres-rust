@@ -6,8 +6,8 @@ pub(crate) struct MemoryChunk(NonNull<MemoryChunkNative>);
 impl MemoryChunk {
 
     pub(crate) const SLICE_BYTES: usize = KiB;
-    pub(crate) const SLICES_PER_CHUNK: usize = 63;
-    pub(crate) const MAX_BYTES: usize = Self::SLICES_PER_CHUNK * Self::SLICE_BYTES;
+    pub(crate) const MAX_SLICES_PER_CHUNK: usize = 63;
+    pub(crate) const MAX_BYTES_PER_CHUNK: usize = Self::MAX_SLICES_PER_CHUNK * Self::SLICE_BYTES;
 
     pub fn new() -> Result<MemoryChunk, AllocError> {
         let chunk = MemoryChunkNative::new()?;
@@ -32,20 +32,22 @@ impl MemoryChunk {
     /// The caller is responsible for not going past the end of the memory block.
     pub unsafe fn allocate(&mut self, slices: u8) -> Option<NonNull<u8>> {
 
-        debug_assert!((1..=MemoryChunk::SLICES_PER_CHUNK as u8).contains(&slices));
+        debug_assert!((1..=MemoryChunk::MAX_SLICES_PER_CHUNK as u8).contains(&slices));
 
         let header = self.header_mut();
 
         let slice_range = header.allocate(slices)?;
 
-        // SAFETY: The pointer is from inside the MemoryChunk.
+        // SAFETY: `header.allocate()` returns the 1KiB aligned location inside MemoryChunkNative,
+        //         this the pointer is advanced by 1KiB alignment inside the MemoryChunkNative.
         let start_ptr = unsafe {
             addr_of_mut!((*self.0.as_ptr()).slices)
                 .cast::<MaybeUninit<u8>>()
-                .add(*slice_range.start() as usize * Self::SLICE_BYTES)
+                .add(slice_range.start as usize * Self::SLICE_BYTES)
         };
 
-        let len = slice_range.count() * Self::SLICE_BYTES;
+        // In this case, iter().len() is O(1), since Ranges implement ExactSizeIterator
+        let len = slice_range.iter().len() * Self::SLICE_BYTES;
 
         // SAFETY: The length won't get past MemoryChunk's memory.
         let subslice: &mut [MaybeUninit<u8>] = unsafe { from_raw_parts_mut(start_ptr, len) };
@@ -94,8 +96,8 @@ use crate::memory_chunk::MemoryChunkHeader;
 use crate::memory_chunk::MemoryChunkNative;
 use core::alloc::AllocError;
 use core::mem::MaybeUninit;
-use core::ops::RangeInclusive;
 use core::ptr::NonNull;
 use core::ptr::addr_of;
 use core::ptr::addr_of_mut;
+use core::range::RangeInclusive;
 use core::slice::from_raw_parts_mut;
