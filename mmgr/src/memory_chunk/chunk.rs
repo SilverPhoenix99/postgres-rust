@@ -50,9 +50,10 @@ impl MemoryChunk {
         let len = slice_range.iter().len() * Self::SLICE_BYTES;
 
         // SAFETY: The length won't get past MemoryChunk's memory.
-        let subslice: &mut [MaybeUninit<u8>] = unsafe { from_raw_parts_mut(start_ptr, len) };
+        // No-op when compiled, only used for provenance.
+        let block: &mut [MaybeUninit<u8>] = unsafe { from_raw_parts_mut(start_ptr, len) };
 
-        let block: NonNull<u8> = NonNull::from(subslice).cast::<u8>();
+        let block: NonNull<u8> = NonNull::from(block).cast::<u8>();
 
         Some(block)
     }
