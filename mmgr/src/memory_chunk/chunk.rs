@@ -45,7 +45,7 @@ impl MemoryChunk {
 
     /// # Safety
     /// `ptr` must be valid, aligned, and initialized.
-    pub unsafe fn num_free_slices(ptr: NonNull<Self>) -> usize {
+    pub unsafe fn num_free_slices(ptr: NonNull<Self>) -> u8 {
         unsafe {
             Self::header(ptr).as_ref().num_free_slices()
         }
