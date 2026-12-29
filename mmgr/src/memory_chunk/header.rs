@@ -1,38 +1,30 @@
 
-#[repr(C)]
+#[repr(C, align(1024))]
 pub(in crate::memory_chunk) struct MemoryChunkHeader {
-    list_node: EmbeddedListNode<MemoryChunk, MemoryChunkNative>,
+    list_node: EmbeddedListNode<MemoryChunk>,
     slice_heads: [SliceHead; MemoryChunk::MAX_SLICES_PER_CHUNK],
-    _padding: MaybeUninit<[u8; 945]> // Force 1kb
 }
 
 const _: () = assert!(size_of::<MemoryChunkHeader>() == MemoryChunk::SLICE_BYTES);
 
-impl HasEmbeddedListNode<MemoryChunk, MemoryChunkNative> for MemoryChunkHeader {
-
-    fn list_node(&self) -> &EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
-        &self.list_node
-    }
-
-    fn list_node_mut(&mut self) -> &mut EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
-        &mut self.list_node
-    }
-}
-
 impl MemoryChunkHeader {
 
     /// # Safety
-    /// `ptr` must be valid for writes and properly aligned.
-    pub unsafe fn init_ptr(ptr: *mut Self) {
+    /// `ptr` must be valid, but not necessarily initialized.
+    pub unsafe fn init_ptr(ptr: NonNull<Self>) {
         unsafe {
-            addr_of_mut!((*ptr).list_node).write(Default::default());
-            addr_of_mut!((*ptr).slice_heads).write([Default::default(); MemoryChunk::MAX_SLICES_PER_CHUNK]);
+            Self::list_node_ptr(ptr).write(Default::default());
+
+            let slice_heads = addr_of_mut!((*ptr.as_ptr()).slice_heads);
+            slice_heads.write([Default::default(); _]);
         }
     }
 
+    // Avoid `Default` and `new()`, otherwise it might place 1 KiB on the stack,
+    // due to the alignment,
+    // even though the header itself looks like a small struct.
     pub fn reset(&mut self) {
-        self.list_node = Default::default();
-        self.slice_heads = [Default::default(); MemoryChunk::MAX_SLICES_PER_CHUNK];
+        self.slice_heads = [Default::default(); _];
     }
 
     pub fn num_free_slices(&self) -> usize {
@@ -56,6 +48,10 @@ impl MemoryChunkHeader {
     }
 
     pub fn find_free_contiguous_slices(&self, slices: u8) -> Option<RangeInclusive<u8>> {
+
+        debug_assert! {
+            (1..=MemoryChunk::MAX_SLICES_PER_CHUNK).contains(&(slices as usize))
+        }
 
         let slices = slices as usize;
         let mut n: usize = 0;
@@ -83,11 +79,20 @@ impl MemoryChunkHeader {
     }
 }
 
+unsafe impl HasEmbeddedListNode<MemoryChunk> for MemoryChunkHeader {
+
+    unsafe fn list_node_ptr(ptr: NonNull<Self>) -> NonNull<EmbeddedListNode<MemoryChunk>> {
+        unsafe {
+            let list_node = addr_of_mut!((*ptr.as_ptr()).list_node);
+            NonNull::new_unchecked(list_node)
+        }
+    }
+}
+
 use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::MemoryChunk;
-use crate::memory_chunk::MemoryChunkNative;
 use crate::memory_chunk::SliceHead;
-use core::mem::MaybeUninit;
+use core::ptr::NonNull;
 use core::ptr::addr_of_mut;
 use core::range::RangeInclusive;

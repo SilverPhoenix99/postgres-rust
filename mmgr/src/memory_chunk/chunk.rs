@@ -1,92 +1,104 @@
 
-#[repr(transparent)]
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub(crate) struct MemoryChunk(NonNull<MemoryChunkNative>);
+static LAYOUT: Layout = Layout::new::<MemoryChunk>();
+const _: () = assert!(LAYOUT.size() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
+const _: () = assert!(LAYOUT.align() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
+
+#[repr(C, align(65536))]
+pub(in crate::memory_chunk) struct MemoryChunk {
+    header: MemoryChunkHeader,
+    slices: [[MaybeUninit<u8>; Self::SLICE_BYTES]; Self::MAX_SLICES_PER_CHUNK]
+}
 
 impl MemoryChunk {
 
-    pub(crate) const SLICE_BYTES: usize = KiB;
-    pub(crate) const MAX_SLICES_PER_CHUNK: usize = 63;
-    pub(crate) const MAX_BYTES_PER_CHUNK: usize = Self::MAX_SLICES_PER_CHUNK * Self::SLICE_BYTES;
+    pub const SLICE_BYTES: usize = KiB;
+    pub const MAX_SLICES_PER_CHUNK: usize = 63;
+    pub const MAX_BYTES_PER_CHUNK: usize = Self::MAX_SLICES_PER_CHUNK * Self::SLICE_BYTES;
 
-    pub fn new() -> Result<MemoryChunk, AllocError> {
-        let chunk = MemoryChunkNative::new()?;
-        Ok(MemoryChunk(chunk))
-    }
+    pub fn new() -> Result<NonNull<MemoryChunk>, AllocError> {
 
-    pub fn reset(&mut self) {
-        self.header_mut().reset()
-    }
+        let chunk = Global.allocate(LAYOUT)?.cast::<MemoryChunk>();
 
-    pub fn num_free_slices(&self) -> usize {
-        self.header().num_free_slices()
-    }
+        // Register 64KiB provenance.
+        // Allows retrieving this chunk's address when deallocating.
+        let _ = chunk.as_ptr().expose_provenance();
 
-    pub fn find_free_contiguous_slices(&self, num_slices: u8) -> Option<RangeInclusive<u8>> {
-        self.header().find_free_contiguous_slices(num_slices)
+        // SAFETY: Passed null check.
+        unsafe {
+            // SAFETY: The next call initializes the header.
+            let header = Self::header(chunk);
+            MemoryChunkHeader::init_ptr(header);
+        }
+
+        Ok(chunk)
     }
 
     /// # Safety
+    /// `ptr` must be valid, aligned, and initialized.
+    /// If `ptr` is safe, then the return value is safe.
+    pub unsafe fn header(ptr: NonNull<Self>) -> NonNull<MemoryChunkHeader> {
+        unsafe {
+            let header = addr_of_mut!((*ptr.as_ptr()).header);
+            NonNull::new_unchecked(header)
+        }
+    }
+
+    /// # Safety
+    /// `ptr` must be valid, aligned, and initialized.
+    pub unsafe fn num_free_slices(ptr: NonNull<Self>) -> usize {
+        unsafe {
+            Self::header(ptr).as_ref().num_free_slices()
+        }
+    }
+
+    /// # Safety
+    /// `ptr` must be valid, aligned, and initialized.
     ///
-    /// This function does not return the size limit.
-    /// The caller is responsible for not going past the end of the memory block.
-    pub unsafe fn allocate(&mut self, slices: u8) -> Option<NonNull<u8>> {
+    /// `slices` must be between `1..=63`.
+    pub unsafe fn allocate(ptr: NonNull<Self>, slices: u8) -> Option<NonNull<[MaybeUninit<u8>]>> {
+        unsafe {
+            debug_assert! {
+                (1..=Self::MAX_SLICES_PER_CHUNK as u8).contains(&slices)
+            }
 
-        debug_assert!((1..=MemoryChunk::MAX_SLICES_PER_CHUNK as u8).contains(&slices));
+            let slice_range = Self::header(ptr).as_mut().allocate(slices)?;
 
-        let header = self.header_mut();
+            debug_assert! {
+                slice_range.start <= slice_range.last
+                && (slice_range.last as usize) < Self::MAX_SLICES_PER_CHUNK
+            };
 
-        let slice_range = header.allocate(slices)?;
+            // SAFETY: `header.allocate()` returns the 1KiB aligned location inside MemoryChunk,
+            //         then the pointer is advanced by 1KiB alignment inside the MemoryChunk.
+            let start_ptr = Self::slices(ptr)
+                .add(slice_range.start as usize * Self::SLICE_BYTES);
 
-        // SAFETY: `header.allocate()` returns the 1KiB aligned location inside MemoryChunkNative,
-        //         this the pointer is advanced by 1KiB alignment inside the MemoryChunkNative.
-        let start_ptr = unsafe {
-            addr_of_mut!((*self.0.as_ptr()).slices)
-                .cast::<MaybeUninit<u8>>()
-                .add(slice_range.start as usize * Self::SLICE_BYTES)
-        };
+            // Ranges implement ExactSizeIterator trait, so len() is O(1)
+            let len = slice_range.iter().len() * Self::SLICE_BYTES;
 
-        // In this case, iter().len() is O(1), since Ranges implement ExactSizeIterator
-        let len = slice_range.iter().len() * Self::SLICE_BYTES;
+            // Narrow provenance to the allocated slices so callers cannot access `header` or sibling slices.
+            // `Self::new()` exposed the 64 KiB provenance so `deallocate()` can recover the header via masking.
+            let block: &mut [MaybeUninit<u8>] = from_raw_parts_mut(start_ptr.as_ptr(), len);
+            let block = NonNull::from(block);
 
-        // SAFETY: The length won't get past MemoryChunk's memory.
-        // No-op when compiled, only used for provenance.
-        let block: &mut [MaybeUninit<u8>] = unsafe { from_raw_parts_mut(start_ptr, len) };
-
-        let block: NonNull<u8> = NonNull::from(block).cast::<u8>();
-
-        Some(block)
+            Some(block)
+        }
     }
 
-    fn header(&self) -> &MemoryChunkHeader {
-        unsafe { &*addr_of!((*self.0.as_ptr()).header) }
-    }
-
-    fn header_mut(&mut self) -> &mut MemoryChunkHeader {
-        unsafe { &mut *addr_of_mut!((*self.0.as_ptr()).header) }
-    }
-}
-
-impl HasEmbeddedListNode<MemoryChunk, MemoryChunkNative> for MemoryChunk {
-
-    fn list_node(&self) -> &EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
-        self.header().list_node()
-    }
-
-    fn list_node_mut(&mut self) -> &mut EmbeddedListNode<MemoryChunk, MemoryChunkNative> {
-        self.header_mut().list_node_mut()
+    unsafe fn slices(ptr: NonNull<Self>) -> NonNull<MaybeUninit<u8>> {
+        unsafe {
+            let slices = addr_of_mut!((*ptr.as_ptr()).slices).cast();
+            NonNull::new_unchecked(slices)
+        }
     }
 }
 
-impl From<NonNull<MemoryChunkNative>> for MemoryChunk {
-    fn from(value: NonNull<MemoryChunkNative>) -> Self {
-        Self(value)
-    }
-}
-
-impl From<MemoryChunk> for NonNull<MemoryChunkNative> {
-    fn from(value: MemoryChunk) -> Self {
-        value.0
+unsafe impl HasEmbeddedListNode<MemoryChunk> for MemoryChunk {
+    unsafe fn list_node_ptr(ptr: NonNull<Self>) -> NonNull<EmbeddedListNode<MemoryChunk>> {
+        unsafe {
+            let header = Self::header(ptr);
+            MemoryChunkHeader::list_node_ptr(header)
+        }
     }
 }
 
@@ -94,11 +106,11 @@ use crate::KiB;
 use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::MemoryChunkHeader;
-use crate::memory_chunk::MemoryChunkNative;
+use alloc::alloc::Global;
 use core::alloc::AllocError;
+use core::alloc::Allocator;
+use core::alloc::Layout;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
-use core::ptr::addr_of;
 use core::ptr::addr_of_mut;
-use core::range::RangeInclusive;
 use core::slice::from_raw_parts_mut;

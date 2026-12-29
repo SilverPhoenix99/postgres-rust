@@ -1,68 +1,45 @@
-
 #[repr(C)]
-pub(crate) struct EmbeddedListNode<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native>
-{
-    previous: Option<NonNull<Native>>,
-    next: Option<NonNull<Native>>,
-    _boo: PhantomData<Wrapper>
+pub(crate) struct EmbeddedListNode<T> {
+    previous: Cell<Option<NonNull<T>>>,
+    next: Cell<Option<NonNull<T>>>,
+    _pin: PhantomPinned,
 }
 
-impl<Wrapper, Native> EmbeddedListNode<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native>
-{
+impl<T> EmbeddedListNode<T> {
+
     pub const fn new() -> Self {
         Self {
-            previous: None,
-            next: None,
-            _boo: PhantomData
+            previous: Cell::new(None),
+            next: Cell::new(None),
+            _pin: PhantomPinned,
         }
     }
 
-    pub fn previous(&self) -> Option<Wrapper> {
-        self.previous.map(Into::into)
+    pub fn previous(&self) -> Option<NonNull<T>> {
+        self.previous.get()
     }
 
-    pub fn set_previous(&mut self, value: Option<Wrapper>) -> &mut Self {
-        self.previous = value.map(Into::into);
+    pub fn set_previous(&self, value: Option<NonNull<T>>) -> &Self {
+        self.previous.set(value);
         self
     }
 
-    pub fn next(&self) -> Option<Wrapper> {
-        self.next.map(Into::into)
+    pub fn next(&self) -> Option<NonNull<T>> {
+        self.next.get()
     }
 
-    pub fn set_next(&mut self, value: Option<Wrapper>) -> &mut Self {
-        self.next = value.map(Into::into);
+    pub fn set_next(&self, value: Option<NonNull<T>>) -> &Self {
+        self.next.set(value);
         self
     }
 }
 
-impl<Wrapper, Native> Default for EmbeddedListNode<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native>
-{
+impl<T> Default for EmbeddedListNode<T> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<Wrapper, Native> Copy for EmbeddedListNode<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native>
-{}
-
-impl<Wrapper, Native> Clone for EmbeddedListNode<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native>
-{
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-use crate::embedded_list::NativeWrapper;
-use core::marker::PhantomData;
+use core::cell::Cell;
+use core::marker::PhantomPinned;
 use core::ptr::NonNull;

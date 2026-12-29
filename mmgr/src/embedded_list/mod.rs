@@ -1,230 +1,247 @@
 pg_basics::reexport! { pub(crate)
     embedded_list_node,
     has_embedded_list_node,
-    native_wrapper,
 }
 
 #[repr(C)]
-pub(crate) struct EmbeddedList<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
-{
+pub(crate) struct EmbeddedList<T> {
     /// The `tail` is tracked via `head.previous`, to not waste struct size with an extra redundant pointer.
     ///
     /// In a single element list, `tail` will be `head`, to keep the invariant.
-    head: Option<NonNull<Native>>,
-    _boo: PhantomData<Wrapper>
+    head: Option<NonNull<T>>
 }
 
 const _: () = assert!(size_of::<usize>() == size_of::<Option<NonNull<()>>>());
 
-impl<Wrapper, Native> Default for EmbeddedList<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
-{
+impl<T> Default for EmbeddedList<T> {
     fn default() -> Self {
         Self {
-            head: None,
-            _boo: PhantomData
+            head: None
         }
     }
 }
 
-impl<Wrapper, Native> EmbeddedList<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
-{
-    /// # Safety
-    ///
-    /// The list must not change (e.g.: `push`/`pop`/`remove`) during the iterator's lifetime.
-    /// The iterator reads `next` pointers, so changing the list can cause the iterator to yield stale data.
-    pub fn iter(&self) -> Iter<Wrapper, Native> {
-        Iter::new(self.head)
+impl<T> EmbeddedList<T> {
+
+    pub fn first(&self) -> Option<NonNull<T>> {
+        self.head
     }
 
     pub fn is_empty(&self) -> bool {
         self.head.is_none()
     }
+}
 
-    pub fn first(&self) -> Option<Wrapper> {
-        self.head.map(Wrapper::from)
-    }
-
-    pub fn last(&self) -> Option<Wrapper> {
-        self.first()?.list_node().previous()
-    }
-
-    pub fn push_first<T>(&mut self, value: T)
-    where
-        T: Into<Wrapper>
-    {
-        let mut new_head = value.into();
-
-        debug_assert!(
-            new_head.list_node().previous().is_none()
-            &&
-            new_head.list_node().next().is_none(),
-            "node already linked"
-        );
-
-        let Some(mut old_head) = self.first() else {
-            self.push_empty(new_head);
-            return
-        };
-
-        let tail = self.last();
-
-        new_head.list_node_mut()
-            .set_previous(tail)
-            .set_next(Some(old_head));
-
-        old_head.list_node_mut().set_previous(Some(new_head));
-
-        self.head = Some(new_head.into());
-    }
-
-    pub fn pop_first(&mut self) -> Option<Wrapper> {
-        let head = self.first()?;
-        self.remove(head);
-        Some(head)
-    }
-
-    pub fn push_last<T>(&mut self, value: T)
-    where
-        T: Into<Wrapper>
-    {
-        let mut new_tail = value.into();
-
-        debug_assert!(
-            new_tail.list_node().previous().is_none()
-            &&
-            new_tail.list_node().next().is_none(),
-            "node already linked"
-        );
-
-        let Some(mut old_tail) = self.last() else {
-            self.push_empty(new_tail);
-            return
-        };
-
-        let mut head = self.first().expect("if tail exists, head also exists");
-
-        // Update tail
-        head.list_node_mut().set_previous(Some(new_tail));
-
-        old_tail.list_node_mut().set_next(Some(new_tail));
-
-        new_tail.list_node_mut()
-            .set_previous(Some(old_tail))
-            .set_next(None);
-    }
-
-    pub fn pop_last(&mut self) -> Option<Wrapper> {
-        let tail = self.last()?;
-        self.remove(tail);
-        Some(tail)
-    }
-
-    /// Called when the list is empty, and adding a new element
-    fn push_empty(&mut self, mut new_node: Wrapper) {
-
-        debug_assert!(self.is_empty());
-
-        let tail = Some(new_node);
-        new_node.list_node_mut()
-            .set_previous(tail)
-            .set_next(None);
-
-        self.head = Some(new_node.into());
+impl<T> EmbeddedList<T>
+where
+    T: HasEmbeddedListNode<T>
+{
+    /// # Safety
+    /// Links from `self` nodes must either be valid pointers, i.e., aligned and initialized, or `None`.
+    /// If that's the case, then the return value is a valid node pointer.
+    pub unsafe fn last(&self) -> Option<NonNull<T>> {
+        unsafe {
+            self.list_node(self.first()?).previous()
+        }
     }
 
     /// # Safety
+    /// Links from `self` nodes and `new_head` node must either be valid pointers,
+    /// i.e., aligned and initialized, or `None`.
+    /// If that's the case, then `self` will remain valid.
     ///
-    /// The method doesn't verify if this list owns `value`.
+    /// `new_head` must be unlinked, otherwise it could cause cycles or corrupt the other list.
+    pub unsafe fn push_first(&mut self, new_head: NonNull<T>) -> &mut Self {
+        unsafe {
+            debug_assert!(
+                self.list_node(new_head).previous().is_none()
+                &&
+                self.list_node(new_head).next().is_none(),
+                "node already linked"
+            );
+
+            let Some(old_head) = self.first() else {
+                self.push_empty(new_head);
+                return self
+            };
+
+            let tail = self.last();
+
+            self.list_node(new_head)
+                .set_previous(tail)
+                .set_next(Some(old_head));
+
+            self.list_node(old_head).set_previous(Some(new_head));
+
+            self.head = Some(new_head);
+        }
+
+        self
+    }
+
+    /// # Safety
+    /// Links from `self` nodes must either be valid pointers, i.e., aligned and initialized, or `None`.
+    /// If that's the case, then the return value is a valid node pointer.
+    pub unsafe fn pop_first(&mut self) -> Option<NonNull<T>> {
+        unsafe {
+            let head = self.first()?;
+            self.remove(head);
+            Some(head)
+        }
+    }
+
+    /// # Safety
+    /// Links from `self` nodes and `new_tail` node must either be valid pointers,
+    /// i.e., aligned and initialized, or `None`.
+    /// If that's the case, then `self` will remain valid.
     ///
-    /// It only checks if `value` is the head ([`#first()`](Self::first())) of this list
-    /// and update the list's head when that's the case.
-    ///
-    /// If this list doesn't contain `value`,
-    /// it will still be removed from that list `value` belongs to,
-    /// but [`#first()`](Self::first()) will be outdated on that list.
-    pub fn remove<T>(&mut self, value: T)
-    where
-        T: Into<Wrapper>
-    {
-        let Some(mut head) = self.first() else {
-            return
-        };
+    /// `new_tail` must be unlinked, otherwise it could cause cycles or corrupt the other list.
+    pub unsafe fn push_last(&mut self, new_tail: NonNull<T>) -> &mut Self {
+        unsafe {
+            debug_assert!(
+                self.list_node(new_tail).previous().is_none()
+                &&
+                self.list_node(new_tail).next().is_none(),
+                "node already linked"
+            );
 
-        let mut node = value.into();
+            let Some(old_tail) = self.last() else {
+                self.push_empty(new_tail);
+                return self
+            };
 
-        debug_assert!(
-            self.iter()
-                .find(|c| c.eq(&node))
-                .is_some()
-        );
-
-
-        let orig_prev = node.list_node().previous();
-        let orig_next = node.list_node().next();
-
-        node.list_node_mut()
-            .set_previous(None)
-            .set_next(None);
-
-        if head == node {
-
-            self.head = orig_next.map(Wrapper::into);
+            let head = self.first().expect("if tail exists, head also exists");
 
             // Update tail
-            if let Some(mut new_head) = orig_next {
-                new_head.list_node_mut().set_previous(orig_prev);
+            self.list_node(head).set_previous(Some(new_tail));
+
+            self.list_node(old_tail).set_next(Some(new_tail));
+
+            self.list_node(new_tail)
+                .set_previous(Some(old_tail))
+                .set_next(None);
+        }
+
+        self
+    }
+
+    /// # Safety
+    /// Links from `self` nodes must either be valid pointers, i.e., aligned and initialized, or `None`.
+    /// If that's the case, then the return value is a valid node pointer.
+    pub unsafe fn pop_last(&mut self) -> Option<NonNull<T>> {
+        unsafe {
+            let tail = self.last()?;
+            self.remove(tail);
+            Some(tail)
+        }
+    }
+
+    /// # Safety
+    /// Links from `self` nodes and `value` must either be valid pointers, i.e., aligned and initialized, or `None`.
+    /// If that's the case, then `self` will remain valid.
+    ///
+    /// `value` must belong to this list, otherwise, `last()` might become corrupted.
+    pub unsafe fn remove(&mut self, value: NonNull<T>) {
+        unsafe {
+            let Some(head) = self.first() else {
+                return
+            };
+
+            debug_assert!(
+                self.iter()
+                    .find(|c| c.eq(&value))
+                    .is_some()
+            );
+
+            let value_list = self.list_node(value);
+            let orig_prev = value_list.previous();
+            let orig_next = value_list.next();
+
+            value_list.set_previous(None)
+                .set_next(None);
+
+            if head == value {
+
+                self.head = orig_next;
+
+                // Update tail
+                if let Some(new_head) = orig_next {
+                    self.list_node(new_head).set_previous(orig_prev);
+                }
+
+                return
             }
 
-            return
+            if let Some(prev) = orig_prev {
+                self.list_node(prev).set_next(orig_next);
+            }
+
+            // If `next` is None, then `node` was the tail, and `head.previous` needs to be updated,
+            // otherwise, it's a simple relink of `next.prev = prev`.
+            let next = orig_next.unwrap_or(head);
+
+            self.list_node(next).set_previous(orig_prev);
         }
+    }
 
-        if let Some(mut prev) = orig_prev {
-            prev.list_node_mut().set_next(orig_next);
+    /// # Safety
+    /// Links from `self` nodes must either be valid pointers, i.e., aligned and initialized, or `None`.
+    pub unsafe fn iter(&self) -> Iter<'_, T> {
+        Iter::new(self)
+    }
+
+    /// Called when the list is empty, and adding a new element
+    unsafe fn push_empty(&mut self, new_node: NonNull<T>) {
+
+        debug_assert!(self.is_empty());
+
+        self.head = Some(new_node);
+
+        unsafe {
+            self.list_node(new_node)
+                .set_previous(Some(new_node))
+                .set_next(None);
         }
+    }
 
-        // If `next` is None, then `node` was the tail, and `head.previous` needs to be updated,
-        // otherwise, it's a simple relink of `next.prev = prev`.
-        let mut next = orig_next.unwrap_or(head);
-
-        next.list_node_mut().set_previous(orig_prev);
+    /// Binds output reference lifetime to self.
+    #[inline]
+    unsafe fn list_node(&self, ptr: NonNull<T>) -> &EmbeddedListNode<T> {
+        unsafe {
+            T::list_node_ptr(ptr).as_ref()
+        }
     }
 }
 
-pub(crate) struct Iter<Wrapper, Native>
+pub(crate) struct Iter<'a, T>
 where
-    Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
+    T: HasEmbeddedListNode<T>
 {
-    next: Option<Wrapper>,
-    _boo: PhantomData<Native>
+    next: Option<NonNull<T>>,
+    _boo: PhantomData<&'a EmbeddedList<T>>,
 }
 
-impl<Wrapper, Native> Iter<Wrapper, Native>
+impl<'a, T> Iter<'a, T>
 where
-    Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
+    T: HasEmbeddedListNode<T>
 {
-    fn new(head: Option<NonNull<Native>>) -> Self {
+    fn new(list: &'a EmbeddedList<T>) -> Self {
         Self {
-            next: head.map(Wrapper::from),
+            next: list.head,
             _boo: PhantomData
         }
     }
 }
 
-impl<Wrapper, Native> Iterator for Iter<Wrapper, Native>
+impl<T> Iterator for Iter<'_, T>
 where
-    Wrapper: NativeWrapper<Native> + HasEmbeddedListNode<Wrapper, Native>
+    T: HasEmbeddedListNode<T>
 {
-    type Item = Wrapper;
+    type Item = NonNull<T>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let next = self.next?;
-        self.next = next.list_node().next();
+        self.next = unsafe { T::list_node_ptr(next).as_ref().next() };
         Some(next)
     }
 }

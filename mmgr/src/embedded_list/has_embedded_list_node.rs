@@ -1,12 +1,12 @@
 
-pub(crate) trait HasEmbeddedListNode<Wrapper, Native>
-where
-    Wrapper: NativeWrapper<Native>
-{
-    fn list_node(&self) -> &EmbeddedListNode<Wrapper, Native>;
+/// # Safety
+/// `ptr` and return value must be valid, aligned, and initialized.
+pub(crate) unsafe trait HasEmbeddedListNode<R> {
 
-    fn list_node_mut(&mut self) -> &mut EmbeddedListNode<Wrapper, Native>;
+    /// # Safety
+    /// `ptr` and return value must be valid, aligned, and initialized.
+    unsafe fn list_node_ptr(ptr: NonNull<Self>) -> NonNull<EmbeddedListNode<R>>;
 }
 
 use crate::embedded_list::EmbeddedListNode;
-use crate::embedded_list::NativeWrapper;
+use core::ptr::NonNull;

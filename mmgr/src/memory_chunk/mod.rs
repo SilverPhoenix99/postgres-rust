@@ -5,6 +5,5 @@ pg_basics::reexport! { pub(crate)
 pg_basics::reexport! {
     chunk,
     header,
-    native,
     slice_head,
 }

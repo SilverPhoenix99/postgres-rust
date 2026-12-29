@@ -16,7 +16,7 @@ impl SliceHead {
     }
 
     pub fn set(&mut self, value: u8) -> &mut Self {
-        debug_assert!(value <= MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
+        debug_assert!(value < MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
         self.0 = value;
         self
     }
@@ -24,7 +24,7 @@ impl SliceHead {
 
 impl Default for SliceHead {
     fn default() -> Self {
-        Self(u8::MAX)
+        Self(Self::FREE_MARK)
     }
 }
 
