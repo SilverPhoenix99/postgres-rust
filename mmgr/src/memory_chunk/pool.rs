@@ -1,6 +1,6 @@
 #[derive(Default)]
 pub(crate) struct MemoryChunkPool {
-    used: EmbeddedList<MemoryChunk>,
+    partial: EmbeddedList<MemoryChunk>,
     free_count: usize,
     free: EmbeddedList<MemoryChunk>,
 }
@@ -41,7 +41,7 @@ impl MemoryChunkPool {
         };
 
         unsafe {
-            self.used.push_first(chunk);
+            self.partial.push_first(chunk);
         }
 
         Ok(block)
@@ -49,11 +49,11 @@ impl MemoryChunkPool {
 
     unsafe fn allocate_first_fit(&mut self, num_slices: u8) -> Option<NonNull<[MaybeUninit<u8>]>> {
         unsafe {
-            self.used.iter()
-                .find_map(|chunk| unsafe {
+            self.partial.iter()
+                .find_map(|chunk|
                     // SAFETY: Returning `Some(_)` proves `chunk` has enough space
                     MemoryChunk::allocate(chunk, num_slices)
-                })
+                )
         }
     }
 
