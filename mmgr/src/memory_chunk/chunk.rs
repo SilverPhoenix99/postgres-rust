@@ -5,7 +5,7 @@ pub(in crate::memory_chunk) struct MemoryChunk {
     slices: [[MaybeUninit<u8>; Self::SLICE_BYTES]; Self::MAX_SLICES_PER_CHUNK]
 }
 
-static LAYOUT: Layout = Layout::new::<MemoryChunk>();
+const LAYOUT: Layout = Layout::new::<MemoryChunk>();
 const _: () = assert!(LAYOUT.size() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
 const _: () = assert!(LAYOUT.align() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
 
@@ -50,17 +50,21 @@ impl MemoryChunk {
         }
     }
 
+    /// # Return
+    /// If allocated, the allocation size will be `slices * 1KiB` bytes.
+    ///
     /// # Safety
     /// `ptr` must be valid, aligned, and initialized.
     ///
     /// `slices` must be between `1..=63`.
-    pub unsafe fn allocate(ptr: NonNull<Self>, slices: u8) -> Option<NonNull<[MaybeUninit<u8>]>> {
+    #[must_use]
+    pub unsafe fn allocate(ptr: NonNull<Self>, num_slices: u8) -> Option<NonNull<[MaybeUninit<u8>]>> {
         unsafe {
             debug_assert! {
-                (1..=Self::MAX_SLICES_PER_CHUNK as u8).contains(&slices)
+                (1..=Self::MAX_SLICES_PER_CHUNK as u8).contains(&num_slices)
             }
 
-            let slice_range = Self::header(ptr).as_mut().allocate(slices)?;
+            let slice_range = Self::header(ptr).as_mut().allocate(num_slices)?;
 
             debug_assert! {
                 slice_range.start <= slice_range.last
