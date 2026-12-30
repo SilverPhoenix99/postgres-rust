@@ -1,13 +1,13 @@
 
-static LAYOUT: Layout = Layout::new::<MemoryChunk>();
-const _: () = assert!(LAYOUT.size() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
-const _: () = assert!(LAYOUT.align() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
-
 #[repr(C, align(65536))]
 pub(in crate::memory_chunk) struct MemoryChunk {
     header: MemoryChunkHeader,
     slices: [[MaybeUninit<u8>; Self::SLICE_BYTES]; Self::MAX_SLICES_PER_CHUNK]
 }
+
+static LAYOUT: Layout = Layout::new::<MemoryChunk>();
+const _: () = assert!(LAYOUT.size() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
+const _: () = assert!(LAYOUT.align() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
 
 impl MemoryChunk {
 
@@ -34,8 +34,7 @@ impl MemoryChunk {
     }
 
     /// # Safety
-    /// `ptr` must be valid, aligned, and initialized.
-    /// If `ptr` is safe, then the return value is safe.
+    /// If `ptr` is valid, then the return value is valid.
     pub unsafe fn header(ptr: NonNull<Self>) -> NonNull<MemoryChunkHeader> {
         unsafe {
             let header = addr_of_mut!((*ptr.as_ptr()).header);
