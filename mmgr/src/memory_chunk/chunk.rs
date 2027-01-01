@@ -5,11 +5,17 @@ pub(in crate::memory_chunk) struct MemoryChunk {
     slices: [[MaybeUninit<u8>; Self::SLICE_BYTES]; Self::MAX_SLICES_PER_CHUNK]
 }
 
-const LAYOUT: Layout = Layout::new::<MemoryChunk>();
-const _: () = assert!(LAYOUT.size() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
-const _: () = assert!(LAYOUT.align() == MemoryChunk::SLICE_BYTES * (MemoryChunk::MAX_SLICES_PER_CHUNK + 1));
-
 impl MemoryChunk {
+
+    pub const LAYOUT: Layout = Layout::new::<MemoryChunk>();
+
+    const _LAYOUT_SIZE: () = assert! {
+        Self::LAYOUT.size() == Self::SLICE_BYTES * (Self::MAX_SLICES_PER_CHUNK + 1)
+    };
+
+    const _LAYOUT_ALIGN: () = assert! {
+        Self::LAYOUT.align() == Self::SLICE_BYTES * (Self::MAX_SLICES_PER_CHUNK + 1)
+    };
 
     pub const SLICE_BYTES: usize = KiB;
     pub const MAX_SLICES_PER_CHUNK: usize = 63;
@@ -17,7 +23,7 @@ impl MemoryChunk {
 
     pub fn new() -> Result<NonNull<MemoryChunk>, AllocError> {
 
-        let chunk = Global.allocate(LAYOUT)?.cast::<MemoryChunk>();
+        let chunk = Global.allocate(Self::LAYOUT)?.cast::<MemoryChunk>();
 
         // Register 64KiB provenance.
         // Allows retrieving this chunk's address when deallocating.
@@ -51,12 +57,12 @@ impl MemoryChunk {
     }
 
     /// # Return
-    /// If allocated, the allocation size will be `slices * 1KiB` bytes.
+    /// If allocated, the allocation size will be `num_slices * 1KiB` bytes.
     ///
     /// # Safety
     /// `ptr` must be valid, aligned, and initialized.
     ///
-    /// `slices` must be between `1..=63`.
+    /// `num_slices` must be between `1..=63`.
     #[must_use]
     pub unsafe fn allocate(ptr: NonNull<Self>, num_slices: u8) -> Option<NonNull<[MaybeUninit<u8>]>> {
         unsafe {
@@ -113,7 +119,7 @@ impl MemoryChunk {
 
         // Guarantees that `chunk_addr` is not farther than `MAX_BYTES_PER_CHUNK` from `block_addr`.
         // Because it turns off bits, it also guarantees that `chunk_addr <= block_addr`.
-        let chunk_addr = block_addr & !(LAYOUT.align() - 1);
+        let chunk_addr = block_addr & !(Self::LAYOUT.align() - 1);
         debug_assert! { chunk_addr != 0 }
 
         // Guarantee that `block_addr` is not at the chunk header.
@@ -159,7 +165,7 @@ mod tests {
     impl Drop for ChunkGuard {
         fn drop(&mut self) {
             unsafe {
-                Global.deallocate(self.0.cast(), LAYOUT)
+                Global.deallocate(self.0.cast(), MemoryChunk::LAYOUT)
             }
         }
     }
@@ -170,7 +176,7 @@ mod tests {
 
             let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
 
-            assert_eq!(chunk.0.addr().get() % LAYOUT.align(), 0, "chunk must be 64 KiB aligned");
+            assert_eq!(chunk.0.addr().get() % MemoryChunk::LAYOUT.align(), 0, "chunk must be 64 KiB aligned");
 
             assert_eq!(
                 MemoryChunk::num_free_slices(chunk.0),
@@ -250,7 +256,7 @@ mod tests {
                 assert_eq!(b.as_ref()[0].assume_init(), 0xBB);
             }
 
-            let masked_addr = b.cast::<u8>().addr().get() & !(LAYOUT.align() - 1);
+            let masked_addr = b.cast::<u8>().addr().get() & !(MemoryChunk::LAYOUT.align() - 1);
             assert_eq!(masked_addr, chunk.0.addr().get(), "masked address must match chunk's address");
 
             // `with_exposed_provenance_mut` recovers the header without invalidating `a` or `b`
