@@ -29,9 +29,8 @@ impl MemoryChunkHeader {
         }
     }
 
-    pub fn reset(&mut self) {
-        self.allocated = Default::default();
-        self.slice_heads = [Default::default(); _];
+    pub fn state(&self) -> CollectionState {
+        self.allocated.state()
     }
 
     pub fn num_free_slices(&self) -> u8 {
@@ -95,6 +94,7 @@ unsafe impl HasEmbeddedListNode<MemoryChunk> for MemoryChunkHeader {
 use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
 use crate::memory_chunk::AllocationBitmap;
+use crate::memory_chunk::CollectionState;
 use crate::memory_chunk::MemoryChunk;
 use crate::memory_chunk::SliceHead;
 use core::ptr::NonNull;

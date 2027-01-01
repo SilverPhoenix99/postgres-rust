@@ -48,6 +48,12 @@ impl MemoryChunk {
         }
     }
 
+    pub unsafe fn state(ptr: NonNull<Self>) -> CollectionState {
+        unsafe {
+            Self::header(ptr).as_ref().state()
+        }
+    }
+
     /// # Safety
     /// `ptr` must be valid, aligned, and initialized.
     pub unsafe fn num_free_slices(ptr: NonNull<Self>) -> u8 {
@@ -482,6 +488,7 @@ mod tests {
 use crate::KiB;
 use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
+use crate::memory_chunk::CollectionState;
 use crate::memory_chunk::MemoryChunkHeader;
 use alloc::alloc::Global;
 use core::alloc::AllocError;

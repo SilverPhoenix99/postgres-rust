@@ -8,8 +8,15 @@ impl AllocationBitmap {
     // It's marked as `1` as a fake "allocation", which is the header "slice" itself.
     const SENTINEL: u64 = 1u64 << MemoryChunk::MAX_SLICES_PER_CHUNK;
 
-    pub fn num_free_slices(self) -> u8 {
-        self.0.count_zeros() as u8
+    pub fn state(self) -> CollectionState {
+
+        const MAX_SLICES: u8 = MemoryChunk::MAX_SLICES_PER_CHUNK as u8;
+
+        match self.num_free_slices() {
+            0 => CollectionState::Full,
+            MAX_SLICES => CollectionState::Free,
+            _ => CollectionState::Partial,
+        }
     }
 
     pub fn find_free_contiguous_slices(self, num_slices: u8) -> Option<RangeInclusive<u8>> {
@@ -54,6 +61,10 @@ impl AllocationBitmap {
         }
 
         None
+    }
+
+    pub fn num_free_slices(self) -> u8 {
+        self.0.count_zeros() as u8
     }
 
     pub fn allocate(&mut self, slice_range: RangeInclusive<u8>) {
@@ -102,5 +113,6 @@ impl Default for AllocationBitmap {
     }
 }
 
+use crate::memory_chunk::CollectionState;
 use crate::memory_chunk::MemoryChunk;
 use core::range::RangeInclusive;

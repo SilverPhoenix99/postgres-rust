@@ -8,3 +8,10 @@ pg_basics::reexport! {
     header,
     slice_head,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CollectionState {
+    Free,
+    Partial,
+    Full,
+}

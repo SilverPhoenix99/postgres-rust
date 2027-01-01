@@ -7,44 +7,44 @@ pub(crate) struct MemoryChunkPool {
 
 impl MemoryChunkPool {
 
+    const MAX_CACHED_FREE_CHUNKS: usize = 4;
+
     pub fn new() -> Self {
         Default::default()
     }
 
     /// # Safety
     /// `num_bytes` must be between `1Byte..=63KiB`.
+    ///
+    /// The returned block of memory will be a multiple of 1KiB, equal or greater than `num_bytes`.
     pub unsafe fn allocate(&mut self, num_bytes: usize) -> Result<NonNull<[MaybeUninit<u8>]>, AllocError> {
-
-        debug_assert! {
-            (1..=MemoryChunk::MAX_BYTES_PER_CHUNK).contains(&num_bytes)
-        }
-
-        let num_slices = num_bytes.div_ceil(MemoryChunk::SLICE_BYTES) as u8;
-        debug_assert! {
-            (1..=MemoryChunk::MAX_SLICES_PER_CHUNK).contains(&(num_slices as usize))
-        }
-
-        let existing = unsafe {
-            self.allocate_first_fit(num_slices)
-        };
-        if let Some(block) = existing {
-            return Ok(block)
-        }
-
-        let chunk = self.take_free_chunk()
-            .map_or_else(MemoryChunk::new, Ok)?;
-
-        // SAFETY: The chunk is empty, so there's enough space to allocate.
-        let block = unsafe {
-            MemoryChunk::allocate(chunk, num_slices)
-                .expect("chunk has enough space to allocate")
-        };
-
         unsafe {
-            self.partial.push_first(chunk);
-        }
 
-        Ok(block)
+            debug_assert! {
+                (1..=MemoryChunk::MAX_BYTES_PER_CHUNK).contains(&num_bytes)
+            }
+
+            let num_slices = num_bytes.div_ceil(MemoryChunk::SLICE_BYTES) as u8;
+            debug_assert! {
+                (1..=MemoryChunk::MAX_SLICES_PER_CHUNK).contains(&(num_slices as usize))
+            }
+
+            let existing = self.allocate_first_fit(num_slices);
+            if let Some(block) = existing {
+                return Ok(block)
+            }
+
+            let chunk = self.take_free_chunk()
+                .map_or_else(MemoryChunk::new, Ok)?;
+
+            // SAFETY: The chunk is empty, so there's enough space to allocate.
+            let block = MemoryChunk::allocate(chunk, num_slices)
+                .expect("chunk has enough space to allocate");
+
+            self.partial.push_first(chunk);
+
+            Ok(block)
+        }
     }
 
     unsafe fn allocate_first_fit(&mut self, num_slices: u8) -> Option<NonNull<[MaybeUninit<u8>]>> {
@@ -57,22 +57,78 @@ impl MemoryChunkPool {
         }
     }
 
-    fn take_free_chunk(&mut self) -> Option<NonNull<MemoryChunk>> {
-
-        let free_chunk = unsafe { self.free.pop_first()? };
-        self.free_count -= 1;
-
+    unsafe fn take_free_chunk(&mut self) -> Option<NonNull<MemoryChunk>> {
         unsafe {
-            // Ensures it's reset properly before returning it
-            MemoryChunk::header(free_chunk).as_mut().reset();
-        }
 
-        Some(free_chunk)
+            let free_chunk = self.free.pop_first()?;
+            self.free_count -= 1;
+
+            debug_assert_eq!(MemoryChunk::state(free_chunk), CollectionState::Free);
+
+            Some(free_chunk)
+        }
+    }
+
+    /// # Safety
+    /// * `block` must be the base pointer of a block returned by this (`self`) instance's `allocate()`
+    ///   from a currently live `MemoryChunk`.
+    /// * The allocation starting at `block` must not have been freed already, and no part of
+    ///   it may be accessed after this call.
+    pub unsafe fn free(&mut self, block: NonNull<MaybeUninit<u8>>) {
+        unsafe {
+
+            let chunk = MemoryChunk::free(block);
+
+            if MemoryChunk::state(chunk) != CollectionState::Free {
+                // It's still partially allocated, so no need to move it.
+                return
+            }
+
+            // Remove from partial list, and add it to free list.
+
+            self.partial.remove(chunk);
+
+            // Pushed as the 1st chunk, so it stays warm and ready to be reused.
+            self.free.push_first(chunk);
+
+            if self.free_count < Self::MAX_CACHED_FREE_CHUNKS {
+                // Cache isn't full yet, so count can increment.
+                self.free_count += 1;
+                return
+            }
+
+            // Cache is already full.
+            // Remove the oldest free chunk to keep the cache size constant.
+            let old_free_chunk = self.free.pop_last().unwrap();
+            Global.deallocate(old_free_chunk.cast(), MemoryChunk::LAYOUT)
+        }
+    }
+}
+
+impl Drop for MemoryChunkPool {
+    fn drop(&mut self) {
+        unsafe {
+
+            while let Some(chunk) = self.free.pop_first() {
+                debug_assert_eq!(MemoryChunk::state(chunk), CollectionState::Free);
+                Global.deallocate(chunk.cast(), MemoryChunk::LAYOUT)
+            }
+
+            debug_assert!(self.partial.is_empty());
+
+            // Defensive drain to prevent memory leaks.
+            while let Some(chunk) = self.partial.pop_first() {
+                Global.deallocate(chunk.cast(), MemoryChunk::LAYOUT)
+            }
+        }
     }
 }
 
 use crate::embedded_list::EmbeddedList;
+use crate::memory_chunk::CollectionState;
 use crate::memory_chunk::MemoryChunk;
+use alloc::alloc::Global;
 use core::alloc::AllocError;
+use core::alloc::Allocator;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
