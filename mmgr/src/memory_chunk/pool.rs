@@ -124,6 +124,51 @@ impl Drop for MemoryChunkPool {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_matrix;
+
+    #[test]
+    fn test_initial_state() {
+
+        let pool = MemoryChunkPool::new();
+
+        assert!(pool.partial.is_empty());
+        assert_eq!(pool.free_count, 0);
+        assert!(pool.free.is_empty());
+    }
+
+    #[test_matrix(1 => (crate::KiB, 1); "allocate 1 byte")]
+    #[test_matrix(crate::KiB => (crate::KiB, 1); "allocate 1 KiB")]
+    #[test_matrix(crate::KiB + 1 => (2 * crate::KiB, 2); "allocate 1 byte past 1 KiB")]
+    #[test_matrix(MemoryChunk::MAX_BYTES_PER_CHUNK =>
+        (
+            MemoryChunk::MAX_SLICES_PER_CHUNK * crate::KiB,
+            MemoryChunk::MAX_SLICES_PER_CHUNK as u8
+        );
+        "allocate max bytes"
+    )]
+    fn test_allocate(num_bytes: usize) -> (usize, u8) {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let block = pool.allocate(num_bytes).unwrap();
+            let block_len = block.len();
+
+            let chunk = pool.partial.first().unwrap();
+
+            let num_allocated = MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - MemoryChunk::num_free_slices(chunk);
+
+            // Memory must be freed, or it'll trigger the debug_assert during Drop.
+            // This is why asserting `!pool.partial.is_empty()` is not needed.
+            pool.free(block.cast());
+
+            (block_len, num_allocated)
+        }
+    }
+}
+
 use crate::embedded_list::EmbeddedList;
 use crate::memory_chunk::CollectionState;
 use crate::memory_chunk::MemoryChunk;
