@@ -149,6 +149,190 @@ unsafe impl HasEmbeddedListNode<MemoryChunk> for MemoryChunk {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ChunkGuard(NonNull<MemoryChunk>);
+
+    impl Drop for ChunkGuard {
+        fn drop(&mut self) {
+            unsafe {
+                Global.deallocate(self.0.cast(), LAYOUT)
+            }
+        }
+    }
+
+    #[test]
+    fn test_chunk_allocation() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            assert_eq!(chunk.0.addr().get() % LAYOUT.align(), 0, "chunk must be 64 KiB aligned");
+
+            assert_eq!(
+                MemoryChunk::num_free_slices(chunk.0),
+                MemoryChunk::MAX_SLICES_PER_CHUNK as u8,
+                "a newly created chunk must have all slices free"
+            );
+        }
+    }
+
+    /// Test that interleaved allocations don't interfere with each other.
+    #[test]
+    fn test_interleaved_allocations() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let num_slices_a: u8 = 5;
+            let num_slices_b: u8 = 2;
+
+            let mut a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+
+            {
+                assert_eq!(
+                    a.addr().get() % MemoryChunk::SLICE_BYTES,
+                    0,
+                    "allocated slices must be 1 KiB aligned"
+                );
+
+                assert_eq!(a.len(), num_slices_a as usize * MemoryChunk::SLICE_BYTES);
+
+                assert_eq!(
+                    MemoryChunk::num_free_slices(chunk.0),
+                    MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a
+                );
+
+                write_and_verify(a, 0xAA);
+            }
+
+            // Second allocation must not invalidate `a`'s provenance/borrow tag
+            let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+
+            {
+                assert_eq!(
+                    b.addr().get() % MemoryChunk::SLICE_BYTES,
+                    0,
+                    "allocated slices must be 1 KiB aligned"
+                );
+
+                assert_eq!(
+                    MemoryChunk::num_free_slices(chunk.0),
+                    MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a - num_slices_b
+                );
+
+                write_and_verify(b, 0xBB);
+            }
+
+            {
+                // Re-access `a`, both read and write, after `b` was allocated
+
+                assert_eq!(a.as_ref()[0].assume_init(), 0xAA);
+
+                a.as_mut()[0] = MaybeUninit::new(0xCC);
+
+                assert_eq!(b.as_ref()[0].assume_init(), 0xBB);
+            }
+
+            let masked_addr = b.cast::<u8>().addr().get() & !(LAYOUT.align() - 1);
+            assert_eq!(masked_addr, chunk.0.addr().get(), "masked address must match chunk's address");
+
+            // `with_exposed_provenance_mut` recovers the header without invalidating `a` or `b`
+            {
+                let recovered = with_exposed_provenance_mut::<MemoryChunk>(masked_addr);
+                let recovered = NonNull::new(recovered).unwrap();
+
+                assert_eq!(
+                    MemoryChunk::num_free_slices(recovered),
+                    MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a - num_slices_b
+                );
+
+                write_and_verify(a, 0xDD);
+            }
+        }
+    }
+
+    #[test]
+    fn test_free_in_order() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let num_slices_a: u8 = 7;
+            let num_slices_b: u8 = 9;
+
+            let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+            let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+
+            free_and_verify(a, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_b);
+            free_and_verify(b, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
+        }
+    }
+
+    #[test]
+    fn test_free_in_reverse_order() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let num_slices_a: u8 = 4;
+            let num_slices_b: u8 = 5;
+
+            let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+            let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+
+            free_and_verify(b, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a);
+            free_and_verify(a, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
+        }
+    }
+
+    #[test]
+    fn test_fully_allocated_chunk() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let all = MemoryChunk::allocate(chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8)
+                .expect("whole chunk");
+
+            assert_eq!(MemoryChunk::num_free_slices(chunk.0), 0);
+            assert!(MemoryChunk::allocate(chunk.0, 1).is_none(), "chunk is fully allocated");
+
+            free_and_verify(all, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
+        }
+    }
+
+    unsafe fn write_and_verify(mut block: NonNull<[MaybeUninit<u8>]>, pattern: u8) {
+        unsafe {
+
+            let slice = block.as_mut();
+
+            slice.fill(MaybeUninit::new(pattern));
+
+            for byte in slice.iter() {
+                assert_eq!(byte.assume_init(), pattern);
+            }
+        }
+    }
+
+    unsafe fn free_and_verify(block: NonNull<[MaybeUninit<u8>]>, chunk: NonNull<MemoryChunk>, expected_free_slices: u8) {
+        unsafe {
+
+            let recovered = MemoryChunk::free(block.cast::<MaybeUninit<u8>>());
+
+            // `free()` recovers block's chunk.
+            assert_eq!(recovered, chunk);
+
+            assert_eq!(
+                MemoryChunk::num_free_slices(chunk),
+                expected_free_slices
+            );
+        }
+    }
+}
+
 use crate::KiB;
 use crate::embedded_list::EmbeddedListNode;
 use crate::embedded_list::HasEmbeddedListNode;
