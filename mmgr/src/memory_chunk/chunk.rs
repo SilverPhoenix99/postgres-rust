@@ -152,6 +152,7 @@ unsafe impl HasEmbeddedListNode<MemoryChunk> for MemoryChunk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::embedded_list::EmbeddedList;
 
     struct ChunkGuard(NonNull<MemoryChunk>);
 
@@ -198,6 +199,12 @@ mod tests {
                     "allocated slices must be 1 KiB aligned"
                 );
 
+                assert_eq!(
+                    a.addr().get(),
+                    chunk.0.addr().get() + MemoryChunk::SLICE_BYTES,
+                    "first chunk is always allocated exactly 1KiB past the chunk's header"
+                );
+
                 assert_eq!(a.len(), num_slices_a as usize * MemoryChunk::SLICE_BYTES);
 
                 assert_eq!(
@@ -218,6 +225,8 @@ mod tests {
                     "allocated slices must be 1 KiB aligned"
                 );
 
+                assert_eq!(b.len(), num_slices_b as usize * MemoryChunk::SLICE_BYTES);
+
                 assert_eq!(
                     MemoryChunk::num_free_slices(chunk.0),
                     MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a - num_slices_b
@@ -225,6 +234,11 @@ mod tests {
 
                 write_and_verify(b, 0xBB);
             }
+
+            assert_eq!(
+                b.addr().get(),
+                a.addr().get() + a.len()
+            );
 
             {
                 // Re-access `a`, both read and write, after `b` was allocated
@@ -283,7 +297,12 @@ mod tests {
             let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
             let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
 
+            write_and_verify(a, 0x11);
+
             free_and_verify(b, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a);
+
+            write_and_verify(a, 0x22);
+
             free_and_verify(a, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
         }
     }
@@ -294,25 +313,146 @@ mod tests {
 
             let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
 
-            let all = MemoryChunk::allocate(chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8)
+            let mut all = MemoryChunk::allocate(chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8)
                 .expect("whole chunk");
+
+            assert_eq!(all.len(), MemoryChunk::MAX_BYTES_PER_CHUNK);
 
             assert_eq!(MemoryChunk::num_free_slices(chunk.0), 0);
             assert!(MemoryChunk::allocate(chunk.0, 1).is_none(), "chunk is fully allocated");
+
+            let slice = all.as_mut();
+
+            // Boundary checks
+            slice[0] = MaybeUninit::new(0x11);
+            slice[slice.len() - 1] = MaybeUninit::new(0x22);
 
             free_and_verify(all, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
         }
     }
 
-    unsafe fn write_and_verify(mut block: NonNull<[MaybeUninit<u8>]>, pattern: u8) {
+    #[test]
+    fn test_end_boundary() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let num_slices_a: u8 = MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - 1;
+            let num_slices_b: u8 = 1;
+
+            let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+            let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+
+            write_and_verify(b, 0xBB);
+            free_and_verify(b, chunk.0, num_slices_b);
+
+            free_and_verify(a, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8);
+        }
+    }
+
+    #[test]
+    fn test_reuse_chunk_holes() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let num_slices_a: u8 = 2;
+            let num_slices_b: u8 = 3;
+            let num_slices_c: u8 = 1;
+            let num_slices_d: u8 = MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a - num_slices_b - num_slices_c;
+
+            let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+            let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+            let c = MemoryChunk::allocate(chunk.0, num_slices_c).unwrap();
+            let _ = MemoryChunk::allocate(chunk.0, num_slices_d).unwrap();
+
+            write_and_verify(a, 0xA1);
+            write_and_verify(c, 0xC1);
+
+            let _ = MemoryChunk::free(b.cast());
+
+            assert!(MemoryChunk::allocate(chunk.0, num_slices_b + 1).is_none());
+            assert_eq!(MemoryChunk::num_free_slices(chunk.0), num_slices_b);
+
+            let b2 = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+
+            assert_eq!(b2.addr(), b.addr());
+
+            write_and_verify(b2, 0xBB);
+
+            verify(a, 0xA1);
+            verify(c, 0xC1);
+
+            write_and_verify(a, 0xA2);
+            write_and_verify(c, 0xC2);
+        }
+    }
+
+    #[test]
+    fn test_fragmentation() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let num_slices_a: u8 = 2;
+            let num_slices_b: u8 = 3;
+            let num_slices_c: u8 = 2;
+            let num_slices_d: u8 = MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_a - num_slices_b - num_slices_c;
+
+            let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+            let _ = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+            let c = MemoryChunk::allocate(chunk.0, num_slices_c).unwrap();
+            let _ = MemoryChunk::allocate(chunk.0, num_slices_d).unwrap();
+
+            let _ = MemoryChunk::free(a.cast());
+            let _ = MemoryChunk::free(c.cast());
+
+            assert!(MemoryChunk::allocate(chunk.0, num_slices_a + 1).is_none());
+        }
+    }
+
+    #[test]
+    fn test_embedded_list_access_doesnt_invalidate_chunk() {
+        unsafe {
+
+            let chunk = ChunkGuard(MemoryChunk::new().expect("alloc chunk"));
+
+            let mut list = EmbeddedList::<MemoryChunk>::default();
+            list.push_first(chunk.0);
+
+            let num_slices_a: u8 = 1;
+            let num_slices_b: u8 = 1;
+
+            let a = MemoryChunk::allocate(chunk.0, num_slices_a).unwrap();
+            let b = MemoryChunk::allocate(chunk.0, num_slices_b).unwrap();
+
+            free_and_verify(a, chunk.0, MemoryChunk::MAX_SLICES_PER_CHUNK as u8 - num_slices_b);
+
+            let same_chunk = list.pop_first().unwrap();
+            assert_eq!(same_chunk, chunk.0);
+
+            write_and_verify(b, 0xBB);
+        }
+    }
+
+    unsafe fn write_and_verify(mut block: NonNull<[MaybeUninit<u8>]>, expected: u8) {
         unsafe {
 
             let slice = block.as_mut();
 
-            slice.fill(MaybeUninit::new(pattern));
+            slice.fill(MaybeUninit::new(expected));
+
+            verify(block, expected);
+        }
+    }
+
+    unsafe fn verify(block: NonNull<[MaybeUninit<u8>]>, expected: u8) {
+        unsafe {
+
+            let slice = block.as_ref();
 
             for byte in slice.iter() {
-                assert_eq!(byte.assume_init(), pattern);
+                assert_eq!(byte.assume_init(), expected);
             }
         }
     }
