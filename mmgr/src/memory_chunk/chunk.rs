@@ -79,8 +79,8 @@ impl MemoryChunk {
             // Ranges implement ExactSizeIterator trait, so len() is O(1)
             let len = slice_range.iter().len() * Self::SLICE_BYTES;
 
-            // Narrow provenance to the allocated slices so callers cannot access `header` or sibling slices.
-            // `Self::new()` exposed the 64 KiB provenance so `deallocate()` can recover the header via masking.
+            // Narrow block to the allocated slices so callers cannot access `header` or sibling slices.
+            // `Self::new()` exposed the 64 KiB provenance so `free()` can recover the header via masking.
             let block: &mut [MaybeUninit<u8>] = from_raw_parts_mut(start_ptr.as_ptr(), len);
             let block = NonNull::from(block);
 
@@ -93,6 +93,50 @@ impl MemoryChunk {
             let slices = addr_of_mut!((*ptr.as_ptr()).slices).cast();
             NonNull::new_unchecked(slices)
         }
+    }
+
+    /// # Safety
+    /// * `block` must be the base pointer of a block returned by `MemoryChunk::allocate()`
+    ///   from a currently live `MemoryChunk`.
+    /// * The allocation starting at `block` must not have been freed already, and no part of
+    ///   it may be accessed after this call.
+    /// * The caller must have exclusive access to the owning `MemoryChunk`'s header (no live
+    ///   references to `MemoryChunk`, `MemoryChunkHeader`, or its `EmbeddedListNode`, and no
+    ///   concurrent operations on the same chunk).
+    #[must_use]
+    pub unsafe fn free(block: NonNull<MaybeUninit<u8>>) -> NonNull<MemoryChunk> {
+
+        let block_addr = block.addr().get();
+
+        // Ensures `block_addr` is aligned to 1 KiB.
+        debug_assert! { block_addr & (Self::SLICE_BYTES - 1) == 0 }
+
+        // Guarantees that `chunk_addr` is not farther than `MAX_BYTES_PER_CHUNK` from `block_addr`.
+        // Because it turns off bits, it also guarantees that `chunk_addr <= block_addr`.
+        let chunk_addr = block_addr & !(LAYOUT.align() - 1);
+        debug_assert! { chunk_addr != 0 }
+
+        // Guarantee that `block_addr` is not at the chunk header.
+        debug_assert! { chunk_addr + Self::SLICE_BYTES <= block_addr }
+
+        // Safe to do due to guarantees above.
+        let block_offset = block_addr - chunk_addr;
+
+        // `block_offset` is aligned to 1 KiB, so the division returns a whole number.
+        let slice = (block_offset / Self::SLICE_BYTES) as u8;
+
+        // "slice" 0 is the header. This means the offset will start at "slice" 1.
+        // -1 is to account for the header.
+        let slice = slice - 1;
+
+        let chunk = with_exposed_provenance_mut::<MemoryChunk>(chunk_addr);
+        let chunk = unsafe { NonNull::new_unchecked(chunk) };
+
+        let header = unsafe { Self::header(chunk).as_mut() };
+
+        header.free(slice);
+
+        chunk
     }
 }
 
@@ -116,4 +160,5 @@ use core::alloc::Layout;
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 use core::ptr::addr_of_mut;
+use core::ptr::with_exposed_provenance_mut;
 use core::slice::from_raw_parts_mut;

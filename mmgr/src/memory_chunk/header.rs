@@ -53,6 +53,31 @@ impl MemoryChunkHeader {
     pub fn find_free_contiguous_slices(&self, num_slices: u8) -> Option<RangeInclusive<u8>> {
         self.allocated.find_free_contiguous_slices(num_slices)
     }
+
+    pub fn free(&mut self, slice: u8) {
+
+        let slice = slice as usize;
+
+        debug_assert! { slice < MemoryChunk::MAX_SLICES_PER_CHUNK }
+
+        let slice_head = self.slice_heads[slice];
+
+        debug_assert!(slice_head.is_allocated(), "double-free");
+
+        let start = slice_head.get();
+        let mut end = start as usize;
+        debug_assert!(end == slice, "`slice` is not the first of the allocated block");
+
+        while end < MemoryChunk::MAX_SLICES_PER_CHUNK && self.slice_heads[end] == slice_head {
+            self.slice_heads[end].free();
+            end += 1;
+        }
+
+        let end = end as u8 - 1;
+        let range = start..=end;
+
+        self.allocated.free(range.into());
+    }
 }
 
 unsafe impl HasEmbeddedListNode<MemoryChunk> for MemoryChunkHeader {
