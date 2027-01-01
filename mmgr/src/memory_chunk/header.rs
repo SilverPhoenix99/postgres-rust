@@ -7,6 +7,11 @@ pub(in crate::memory_chunk) struct MemoryChunkHeader {
 }
 
 const _: () = assert!(size_of::<MemoryChunkHeader>() == MemoryChunk::SLICE_BYTES);
+const _: () = assert!(align_of::<MemoryChunkHeader>() == crate::KiB);
+
+// Avoid `Default` and `new()`, otherwise it might place 1 KiB on the stack,
+// due to the alignment,
+// even though the header itself looks like a small struct.
 
 impl MemoryChunkHeader {
 
@@ -24,9 +29,6 @@ impl MemoryChunkHeader {
         }
     }
 
-    // Avoid `Default` and `new()`, otherwise it might place 1 KiB on the stack,
-    // due to the alignment,
-    // even though the header itself looks like a small struct.
     pub fn reset(&mut self) {
         self.allocated = Default::default();
         self.slice_heads = [Default::default(); _];
