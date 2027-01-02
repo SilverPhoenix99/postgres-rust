@@ -167,6 +167,65 @@ mod tests {
             (block_len, num_allocated)
         }
     }
+
+    #[test]
+    fn test_first_fit() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            // chunk #1 (21 is 1/3 of 63)
+            let a1 = pool.allocate(21 * crate::KiB).unwrap();
+            let b1 = pool.allocate(21 * crate::KiB).unwrap();
+            let c1 = pool.allocate(21 * crate::KiB).unwrap();
+            let chunk1 = pool.partial.first().unwrap();
+
+            assert_eq!(MemoryChunk::state(chunk1), CollectionState::Full);
+
+            // chunk #2 (newer chunks are put at the beginning of the list)
+            let a2 = pool.allocate(60 * crate::KiB).unwrap();
+            let chunk2 = pool.partial.first().unwrap();
+
+            assert_ne!(chunk1, chunk2);
+
+            assert_eq!(MemoryChunk::state(chunk2), CollectionState::Partial);
+
+            pool.free(b1.cast());
+            assert_eq!(MemoryChunk::state(chunk1), CollectionState::Partial);
+
+            let b2 = pool.allocate(21 * crate::KiB).unwrap();
+            assert_eq!(MemoryChunk::state(chunk1), CollectionState::Full);
+
+            pool.free(a2.cast());
+
+            pool.free(c1.cast());
+            pool.free(b2.cast());
+            pool.free(a1.cast());
+        }
+    }
+
+    #[test]
+    fn test_freeing_a_chunk() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let a = pool.allocate(crate::KiB).unwrap();
+            let b = pool.allocate(crate::KiB).unwrap();
+
+            let chunk = pool.partial.first().unwrap();
+            assert_eq!(MemoryChunk::state(chunk), CollectionState::Partial);
+
+            pool.free(a.cast());
+
+            assert_eq!(MemoryChunk::state(chunk), CollectionState::Partial);
+            assert!(pool.free.is_empty());
+
+            pool.free(b.cast());
+
+            assert_eq!(MemoryChunk::state(chunk), CollectionState::Free);
+            assert!(pool.partial.is_empty());
+            assert!(!pool.free.is_empty());
+        }
+    }
 }
 
 use crate::embedded_list::EmbeddedList;
