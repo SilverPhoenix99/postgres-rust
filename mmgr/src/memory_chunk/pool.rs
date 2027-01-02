@@ -127,6 +127,7 @@ impl Drop for MemoryChunkPool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec::Vec;
     use test_case::test_matrix;
 
     #[test]
@@ -254,6 +255,40 @@ mod tests {
             assert_eq!(chunk, pool.partial.first().unwrap());
 
             pool.free(b.cast());
+        }
+    }
+
+    #[test]
+    fn test_max_free_chunk_cache() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let blocks: Vec<_> = (0..MemoryChunkPool::MAX_CACHED_FREE_CHUNKS + 2)
+                .map(|_| pool.allocate(MemoryChunk::MAX_BYTES_PER_CHUNK).unwrap())
+                .collect();
+
+            let chunks: Vec<_> = pool.partial.iter().collect();
+            assert_eq!(chunks.len(), blocks.len());
+
+            for block in blocks.iter().take(MemoryChunkPool::MAX_CACHED_FREE_CHUNKS) {
+                pool.free(block.cast());
+            }
+
+            assert_eq!(pool.free_count, MemoryChunkPool::MAX_CACHED_FREE_CHUNKS);
+            assert_eq!(pool.free.iter().count(), MemoryChunkPool::MAX_CACHED_FREE_CHUNKS);
+            assert_eq!(pool.partial.iter().count(), blocks.len() - MemoryChunkPool::MAX_CACHED_FREE_CHUNKS);
+
+            for block in blocks.iter().skip(MemoryChunkPool::MAX_CACHED_FREE_CHUNKS) {
+
+                pool.free(block.cast());
+
+                // Max doesn't change
+                assert_eq!(pool.free_count, MemoryChunkPool::MAX_CACHED_FREE_CHUNKS);
+                assert_eq!(pool.free.iter().count(), MemoryChunkPool::MAX_CACHED_FREE_CHUNKS);
+            }
+
+            let free_chunks: Vec<_> = pool.free.iter().collect();
+            assert_eq!(free_chunks[..], chunks[0..MemoryChunkPool::MAX_CACHED_FREE_CHUNKS]);
         }
     }
 }
