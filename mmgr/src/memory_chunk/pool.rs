@@ -291,6 +291,26 @@ mod tests {
             assert_eq!(free_chunks[..], chunks[0..MemoryChunkPool::MAX_CACHED_FREE_CHUNKS]);
         }
     }
+
+    #[test]
+    #[should_panic]
+    fn test_invalid_0_allocation() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let _ = pool.allocate(0);
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_invalid_overflow_allocation() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let _ = pool.allocate(MemoryChunk::MAX_BYTES_PER_CHUNK + 1);
+        }
+    }
 }
 
 use crate::embedded_list::EmbeddedList;
