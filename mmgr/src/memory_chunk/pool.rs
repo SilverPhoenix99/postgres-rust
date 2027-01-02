@@ -338,6 +338,52 @@ mod tests {
         }
     }
 
+    /// Test to ensure that `MemoryChunkPool` doesn't create `&MemoryChunk` nor `&mut MemoryChunk`.
+    #[test]
+    #[cfg(miri)]
+    fn test_provenance() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let mut a = pool.allocate(crate::KiB).unwrap();
+            let mut b = pool.allocate(crate::KiB).unwrap();
+            let mut c = pool.allocate(crate::KiB).unwrap();
+
+            let a_bytes = a.as_mut();
+            a_bytes[0] = MaybeUninit::new(0x11);
+            a_bytes[crate::KiB - 1] = MaybeUninit::new(0x11);
+
+            let b_bytes = b.as_mut();
+            b_bytes[0] = MaybeUninit::new(0x21);
+            b_bytes[crate::KiB - 1] = MaybeUninit::new(0x21);
+
+            let c_bytes = c.as_mut();
+            c_bytes[0] = MaybeUninit::new(0x31);
+            c_bytes[crate::KiB - 1] = MaybeUninit::new(0x31);
+
+            let mut d = pool.allocate(crate::KiB).unwrap();
+
+            let d_bytes = d.as_mut();
+            d_bytes[0] = MaybeUninit::new(0x41);
+            d_bytes[crate::KiB - 1] = MaybeUninit::new(0x41);
+
+            pool.free(b.cast());
+
+            a_bytes[0] = MaybeUninit::new(0x12);
+            a_bytes[crate::KiB - 1] = MaybeUninit::new(0x12);
+
+            c_bytes[0] = MaybeUninit::new(0x32);
+            c_bytes[crate::KiB - 1] = MaybeUninit::new(0x32);
+
+            d_bytes[0] = MaybeUninit::new(0x42);
+            d_bytes[crate::KiB - 1] = MaybeUninit::new(0x42);
+
+            pool.free(c.cast());
+            pool.free(a.cast());
+            pool.free(d.cast());
+        }
+    }
+
     #[test]
     #[should_panic]
     fn test_invalid_0_allocation() {
