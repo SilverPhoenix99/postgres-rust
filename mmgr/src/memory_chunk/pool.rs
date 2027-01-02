@@ -224,6 +224,36 @@ mod tests {
             assert_eq!(MemoryChunk::state(chunk), CollectionState::Free);
             assert!(pool.partial.is_empty());
             assert!(!pool.free.is_empty());
+            assert_eq!(pool.free_count, 1);
+        }
+    }
+
+    #[test]
+    fn test_free_cache_reuse() {
+        unsafe {
+            let mut pool = MemoryChunkPool::new();
+
+            let a = pool.allocate(crate::KiB).unwrap();
+            let addr = a.addr();
+
+            let chunk = pool.partial.first().unwrap();
+
+            pool.free(a.cast());
+            assert!(!pool.free.is_empty());
+            assert_eq!(pool.free_count, 1);
+            assert!(pool.partial.is_empty());
+
+            assert_eq!(chunk, pool.free.first().unwrap());
+
+            let b = pool.allocate(crate::KiB).unwrap();
+            assert_eq!(b.addr(), addr);
+
+            assert!(pool.free.is_empty());
+            assert_eq!(pool.free_count, 0);
+
+            assert_eq!(chunk, pool.partial.first().unwrap());
+
+            pool.free(b.cast());
         }
     }
 }
